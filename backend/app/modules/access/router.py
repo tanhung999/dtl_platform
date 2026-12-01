@@ -1,21 +1,19 @@
 """Phân quyền tập trung, danh sách có giới hạn và lịch sử thao tác."""
-import base64
-import json
-from datetime import datetime, timezone
 from typing import Annotated
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import and_, delete, func, or_, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.core.realtime import mark_changed
 from app.db.models import User, utcnow
 from app.db.access import CalendarShare, UserRole, AccessAccountVersion, AccessAuditLog
 from app.modules.auth.dependencies import get_current_user
-from .audit import record
+from .audit import history_labels, record
 from .service import CAPABILITY_ROLES, effective_permissions, has_permission, require, MANAGE, SHARE, permission_users
 from .platform_policy import PlatformPolicyWrite, policy_view, save_policy
 from app.modules.tasks.permissions import can_assign_tasks
+from app.modules.system_log.query import LogFilters, filter_log, read_log_page
 
 router = APIRouter(prefix='/api/access', tags=['Access'])
 HISTORY_PAGE_SIZE = 5
@@ -89,24 +87,30 @@ async def update_platform_permissions(target_id: str, payload: PlatformPolicyWri
     return await save_policy(db, user, target_id, payload)
 
 
+class AccessHistoryFilters(LogFilters):
+    target_id: str | None = Field(None, max_length=36)
+    limit: int = Field(HISTORY_PAGE_SIZE, ge=1, le=50)
+    labels: bool = False
+
+
 @router.get('/history')
-async def history(user: UserArg, db: DbArg, target_id: str | None = Query(None, max_length=36), before: str | None = Query(None, max_length=256)):
+async def history(user: UserArg, db: DbArg, response: Response, filters: Annotated[AccessHistoryFilters, Query()]):
     await require(db, user.id, MANAGE)
-    statement = select(AccessAuditLog)
-    if target_id: statement = statement.where(AccessAuditLog.subject_id == target_id)
-    if before:
-        try:
-            stamp, identifier = json.loads(base64.urlsafe_b64decode(before.encode()))
-            stamp = datetime.fromisoformat(stamp)
-            if not stamp.tzinfo or not isinstance(identifier, str) or len(identifier) > 36: raise ValueError()
-        except (ValueError, TypeError, UnicodeError): raise HTTPException(422, 'Mốc lịch sử không hợp lệ.')
-        statement = statement.where(or_(AccessAuditLog.created_at < stamp, and_(AccessAuditLog.created_at == stamp, AccessAuditLog.id < identifier)))
-    rows = (await db.scalars(statement.order_by(AccessAuditLog.created_at.desc(), AccessAuditLog.id.desc()).limit(HISTORY_PAGE_SIZE + 1))).all()
-    utc = lambda value: value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
-    items = [{key: getattr(row, key) for key in ('id', 'actor_name', 'actor_username', 'subject_name', 'subject_username', 'subject_id', 'action', 'changes')} | {'created_at': utc(row.created_at)} for row in rows[:HISTORY_PAGE_SIZE]]
-    cursor_row = rows[HISTORY_PAGE_SIZE - 1] if len(rows) > HISTORY_PAGE_SIZE else None
-    cursor = base64.urlsafe_b64encode(json.dumps([utc(cursor_row.created_at).isoformat(), cursor_row.id]).encode()).decode() if cursor_row else None
-    return {'items': items, 'next_cursor': cursor}
+    event = AccessAuditLog
+    application = func.coalesce(event.changes['application'].as_string(), 'platform')
+    statement = filter_log(select(event), event.created_at, application, filters,
+        event.actor_name, event.actor_username, event.subject_name, event.subject_username)
+    if filters.target_id:
+        statement = statement.where(event.subject_id == filters.target_id)
+    rows, cursor = await read_log_page(db, statement, event, filters)
+    fields = ('id', 'actor_name', 'actor_username', 'subject_name', 'subject_username', 'subject_id', 'action',
+              'changes', 'created_at', 'client_ip', 'user_agent')
+    items = [{field: getattr(row, field) for field in fields} for row in rows]
+    response.headers['Cache-Control'] = 'private, no-store'
+    page = {'items': items, 'next_cursor': cursor}
+    if filters.labels:
+        page['labels'] = await history_labels(db, rows)
+    return page
 
 
 class Assignment(BaseModel):

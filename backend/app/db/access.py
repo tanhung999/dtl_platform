@@ -68,3 +68,5 @@ class AccessAuditLog(Base):
     action = Column(String(50), nullable=False)
     changes = Column(JSON, nullable=False)
     created_at = Column(UTCDateTime(), nullable=False, default=utcnow)
+    client_ip = Column(String(45), nullable=True)
+    user_agent = Column(String(512), nullable=True)

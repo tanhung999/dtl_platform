@@ -175,6 +175,8 @@ async def status(
             raise HTTPException(409, "Định danh vừa thay đổi. Hãy tải lại.")
         managed = await adopt_created(db, target, application, grant, policy, result)
     output = view(policy, result, managed=managed)
+    if application == "hrm" and result.get("policy_import_id") and not managed:
+        output["state"] = "link-pending"
     output["can_enable"] = output["can_enable"] and bool(
         target.is_active and app.is_active and grant and grant.enabled
     )

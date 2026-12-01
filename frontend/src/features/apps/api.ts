@@ -41,8 +41,8 @@ export interface UserApplicationAccessInput {
   project_names?: string[];
 }
 export const appsApi = {
-  listAdmin(): Promise<EnterpriseApp[]> {
-    return request('/api/admin/applications', { cache: 'no-store' });
+  listAdmin(signal?: AbortSignal): Promise<EnterpriseApp[]> {
+    return requestWithTimeout('/api/admin/applications', { cache: 'no-store', signal });
   },
   setLegacyLogin(applicationKey: string, enabled: boolean): Promise<EnterpriseApp> {
     return request(`/api/admin/applications/${encodeURIComponent(applicationKey)}/legacy-login`, {

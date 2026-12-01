@@ -13,6 +13,7 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.db.applications import (
     Application,
+    ApplicationPolicyOwnership,
     UserApplicationAccess,
     ApplicationProvisioningPolicy,
 )
@@ -113,9 +114,13 @@ async def check_subject_entitlement(
     if not row:
         return EntitlementView(allowed=False, application=application_key, subject=subject)
     user, grant = row
+    creation = await db.get(ApplicationProvisioningPolicy, (user.id, application_key))
+    if creation and creation.unlink_operation_id:
+        return EntitlementView(allowed=False, application=application_key, subject=subject)
     if application_key == "hrm":
         from .hrm_policy import policy_snapshot
 
+        ownership = await db.get(ApplicationPolicyOwnership, (user.id, application_key))
         return EntitlementView(
             **await policy_snapshot(db, user.id),
             allowed=True,
@@ -123,12 +128,15 @@ async def check_subject_entitlement(
             subject=subject,
             session_version=user.external_session_version,
             grant_revision=grant.updated_at.isoformat(),
+            policy_import_id=ownership.operation_id if ownership else None,
+            auto_provision_allowed=bool(
+                creation and creation.enabled and creation.pending_enabled is None
+                and not ownership
+                and creation.identity_subject == user.identity_subject == subject
+            ),
         )
     from .router import _access_view
     policy = await _access_view(db, await db.get(Application, application_key), grant)
-    creation = await db.get(ApplicationProvisioningPolicy, (user.id, application_key))
-    if creation and creation.unlink_operation_id:
-        return EntitlementView(allowed=False, application=application_key, subject=subject)
     return EntitlementView(
         allowed=True,
         session_version=user.external_session_version,

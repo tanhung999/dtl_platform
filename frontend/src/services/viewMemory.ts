@@ -1,12 +1,18 @@
 import { Dispatch, RefObject, SetStateAction, useEffect, useLayoutEffect, useState } from 'react';
 import { getStoredUser } from './api';
 
-const keyFor = (name: string) => `dtl_view:${getStoredUser()?.id ?? 'guest'}:${name}`;
+const keyFor = (name: string, userId = getStoredUser()?.id ?? 'guest') => `dtl_view:${userId}:${name}`;
 function read<T>(key: string, fallback: () => T, valid: (value: unknown) => boolean): T {
   try { const value: unknown = JSON.parse(sessionStorage.getItem(key) ?? 'null'); if (valid(value)) return value as T; } catch { /* Optional view memory. */ }
   return fallback();
 }
 function write(key: string, value: unknown) { try { sessionStorage.setItem(key, JSON.stringify(value)); } catch { /* Storage may be disabled. */ } }
+export function readViewMemory<T>(name: string, userId: string, fallback: () => T, valid: (value: unknown) => boolean): T {
+  return read(keyFor(name, userId), fallback, valid);
+}
+export function writeViewMemory(name: string, userId: string, value: unknown) {
+  write(keyFor(name, userId), value);
+}
 export function useViewMemory<T>(name: string, fallback: () => T, valid: (value: unknown) => boolean): [T, Dispatch<SetStateAction<T>>] {
   const key = keyFor(name);
   const [value, setValue] = useState<T>(() => read(key, fallback, valid));
@@ -14,17 +20,22 @@ export function useViewMemory<T>(name: string, fallback: () => T, valid: (value:
   return [value, setValue];
 }
 const validScroll = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 10000000;
-export function useScrollMemory(ref: RefObject<HTMLElement>, name: string, initial = 0) {
+export function useScrollMemory(ref: RefObject<HTMLElement>, name: string, initial = 0, ready = true) {
   const key = keyFor(`scroll:${name}`);
   useLayoutEffect(() => {
     const node = ref.current;
-    if (!node) return;
+    if (!node || !ready) return;
     node.scrollTop = read(key, () => initial, validScroll);
+    let lastPosition = node.scrollTop;
     let frame = 0;
-    const save = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => write(key, node.scrollTop)); };
+    const save = () => {
+      lastPosition = node.scrollTop;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => write(key, lastPosition));
+    };
     node.addEventListener('scroll', save, { passive: true });
-    return () => { cancelAnimationFrame(frame); node.removeEventListener('scroll', save); write(key, node.scrollTop); };
-  }, [key, ref, initial]);
+    return () => { cancelAnimationFrame(frame); node.removeEventListener('scroll', save); write(key, lastPosition); };
+  }, [key, ref, initial, ready]);
 }
 
 export function useWindowScrollMemory(name: string, ready: boolean) {

@@ -16,10 +16,11 @@ export function useNotificationFeed(enabled = true) {
       .finally(() => { if (!controller.signal.aborted) setPending(false); });
     return () => controller.abort();
   }, [key, revision, enabled]);
-  return { page: data?.page, loading: enabled && !error && data?.key !== key, pending, error, filter, source, index,
+  const page = data?.key === key ? data.page : undefined;
+  return { page, loading: enabled && !error && !page, pending, error, filter, source, index,
     setFilter: (value: NotificationFilter) => { chooseFilter(value); setIndex(0); setCursors([undefined]); },
     setSource: (value: NotificationSource | '') => { chooseSource(value); setIndex(0); setCursors([undefined]); },
     newest: () => { setIndex(0); setCursors([undefined]); }, previous: () => setIndex(value => Math.max(0, value - 1)),
-    next: () => { if (data?.page.next_cursor) { setCursors(value => [...value.slice(0, index + 1), data.page.next_cursor!]); setIndex(value => value + 1); } },
+    next: () => { const nextCursor = page?.next_cursor; if (nextCursor) { setCursors(value => [...value.slice(0, index + 1), nextCursor]); setIndex(value => value + 1); } },
   };
 }

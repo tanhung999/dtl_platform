@@ -11,9 +11,10 @@ interface Status {
   account?: { id: string; username: string; email?: string; is_active: boolean };
   pending_unlink?: { operation_id: string; external_user_id: string; expected_revision: string };
 }
-export function ApplicationAccountLifecycle({ applicationKey, name, targetId, username, accessEnabled, revision, roleNames, onChanged, onBusy }: {
+export function ApplicationAccountLifecycle({ applicationKey, name, targetId, username, accessEnabled, revision, roleNames, permissionNames, onChanged, onBusy }: {
   applicationKey: string; name: string; targetId: string; username: string; accessEnabled: boolean; revision: number;
-  roleNames: Record<string, string>; onChanged: () => void; onBusy: (busy: boolean) => void;
+  roleNames: Record<string, string>; permissionNames?: Record<string, string>;
+  onChanged: () => void; onBusy: (busy: boolean) => void;
 }) {
   const [data, setData] = useState<Status>(), [loading, setLoading] = useState(true), [busy, setBusy] = useState(false);
   const [error, setError] = useState(''), [confirmUnlink, setConfirmUnlink] = useState(false);
@@ -53,7 +54,8 @@ export function ApplicationAccountLifecycle({ applicationKey, name, targetId, us
     {data?.configured === false && <p>{data.blocked_reason}</p>}
     {busy && <p role="status">Đang chờ website đích xác nhận…</p>}
     {data?.configured && <>
-      {linked ? <div className="application-bound-account"><div><strong>{data.state === 'legacy' ? 'Đang dùng mã liên kết cũ' : 'Đã liên kết'} · @{data.account!.username}</strong><p>{data.account!.email}{!data.account!.is_active && ' · Tài khoản đã khóa'}</p></div>
+      {linked ? <div className="application-bound-account"><div><strong>{data.state === 'link-pending' ? 'Chờ Platform xác nhận'
+        : data.state === 'legacy' ? 'Đang dùng mã liên kết cũ' : 'Đã liên kết'} · @{data.account!.username}</strong><p>{data.account!.email}{!data.account!.is_active && ' · Tài khoản đã khóa'}</p></div>
         <button type="button" className="btn btn-danger-outline btn-sm" disabled={busy} onClick={() => setConfirmUnlink(value => !value)}><Unlink size={14}/>Hủy liên kết</button></div>
       : <label className="application-create-option"><input type="checkbox" role="switch" checked={data.pending_enabled ?? data.enabled}
           disabled={busy || loading || !!data.pending_unlink || (!data.enabled && data.pending_enabled !== true && !data.can_enable)}
@@ -63,7 +65,7 @@ export function ApplicationAccountLifecycle({ applicationKey, name, targetId, us
       {data.pending_enabled !== null && !data.pending_unlink && <div className="application-account-warning"><span>Đang chờ xác nhận {data.pending_enabled ? 'bật' : 'tắt'} tự tạo từ website đích.</span><button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => { void change(data.pending_enabled!); }}>Thử lại</button></div>}
       {(confirmUnlink || data.pending_unlink) && <div className="application-unlink-confirm"><strong>Hủy liên kết với {name}?</strong><p>Giữ nguyên tài khoản và dữ liệu tại website đích. Thu hồi quyền truy cập từ Platform và tắt tự tạo tài khoản.</p>
         <div><button type="button" className="btn btn-outline btn-sm" disabled={busy || !!data.pending_unlink} onClick={() => setConfirmUnlink(false)}>Giữ liên kết</button><button type="button" className="btn btn-danger-outline btn-sm" disabled={busy} onClick={() => { void unlink(); }}>{busy ? 'Đang xử lý…' : data.pending_unlink ? 'Tiếp tục hủy liên kết' : 'Xác nhận hủy liên kết'}</button></div></div>}
-      {!data.pending_unlink && !data.managed_by_platform && <ApplicationPolicyLinker applicationKey={applicationKey} name={name} targetId={targetId} username={username} linked={false} roleNames={roleNames} onLinked={() => { onChanged(); void load(); }} onBusy={onBusy}/>}
+      {!data.pending_unlink && !data.managed_by_platform && <ApplicationPolicyLinker applicationKey={applicationKey} name={name} targetId={targetId} username={username} linked={false} roleNames={roleNames} permissionNames={permissionNames} onLinked={() => { onChanged(); void load(); }} onBusy={onBusy}/>}
     </>}
     {error && <p className="alert-error" role="alert">{error}</p>}
   </section>;

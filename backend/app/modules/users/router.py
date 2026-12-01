@@ -286,7 +286,7 @@ async def update_user(target_id: str, payload: UserUpdate, actor: CurrentUser, d
     target.role = 'Quản Trị Viên' if payload.platform_admin else 'Người dùng'
     if not payload.is_active:
         from app.modules.auth.oidc import end_user_sessions
-        await end_user_sessions(db, target)
+        await end_user_sessions(db, target, actor=actor, reason='account_disabled')
     record(db, actor, target, 'user_updated', {
         'before': before,
         'after': {
@@ -318,6 +318,6 @@ async def reset_password(target_id: str, payload: PasswordReset, actor: CurrentU
     )
     await keycloak_user_admin.reset_password(target.identity_subject, payload.password)
     from app.modules.auth.oidc import end_user_sessions
-    await end_user_sessions(db, target)
+    await end_user_sessions(db, target, actor=actor, reason='admin_password_reset')
     record(db, actor, target, 'user_password_reset', {'temporary': False})
     return Response(status_code=204)

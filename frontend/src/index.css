@@ -946,13 +946,4 @@ body {
   animation: dtlFadeScaleIn 0.5s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-/* Data refreshes stay in-flow. This compact status does not replace collections,
-   so filters and pagination never collapse a page while a request is pending. */
-.collection-loading-status {
-  min-height: 20px;
-  margin: 8px 0;
-  color: var(--text-muted);
-  font-size: 12px;
-  line-height: 20px;
-}
 [aria-busy="true"] { cursor: progress; }

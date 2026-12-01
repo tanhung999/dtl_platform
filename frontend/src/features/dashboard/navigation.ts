@@ -24,6 +24,7 @@ export const adminRoutes = {
   organization: '/admin/organization',
   permissions: '/admin/permissions',
   applications: '/admin/applications',
+  systemLog: '/admin/system-log',
 } as const;
 
 export function pageForPath(pathname: string): RoutedPage | undefined {

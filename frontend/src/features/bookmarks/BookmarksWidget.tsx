@@ -3,6 +3,7 @@ import './bookmarks.css';
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { Plus, Trash2, Globe } from 'lucide-react';
 import { FeatureIcon } from '../../components/FeatureIcon';
+import { CollectionLoading } from '../../components/CollectionLoading';
 import { bookmarksApi } from './api';
 import { bookmarkUrl } from './bookmarkUrl';
 import { Bookmark } from '../../types';
@@ -59,25 +60,27 @@ export function BookmarksWidget() {
     finally { mutating.current = false; if (mounted.current) setDeleting(''); }
   };
   const busy = saving || !!deleting;
-  const visibleError = error || loadError;
   return <div className="glass-panel widget-box bookmarks-widget">
     <div className="widget-header"><div className="widget-title"><FeatureIcon name="link" /><span>DT Link</span></div>
       <button type="button" className="btn btn-secondary btn-sm" aria-expanded={showAdd} disabled={busy} onClick={() => setShowAdd(!showAdd)} title="Thêm liên kết"><Plus size={14} /><span>{showAdd ? 'Đóng' : 'Thêm'}</span></button>
     </div>
-    {visibleError && <div className="alert-error" role="alert">{visibleError}<button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => { setError(''); void fetchBookmarks(); }}>Tải lại danh sách</button></div>}
+    {error && <div className="alert-error" role="alert">{error}<button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => { setError(''); void fetchBookmarks(); }}>Tải lại danh sách</button></div>}
     {showAdd && <form onSubmit={handleCreate} style={{ display:'grid', gap:8, background:'var(--bg-surface)', padding:10, borderRadius:8, border:'1px solid var(--border)' }}>
       <input autoFocus aria-label="Tên liên kết" placeholder="Tên liên kết (vd: Google Drive)..." maxLength={120} value={title} onChange={event => setTitle(event.target.value)} className="form-input" disabled={busy || !!attempt.current} required />
       <input aria-label="Địa chỉ liên kết" placeholder="Địa chỉ URL (vd: drive.google.com)..." maxLength={500} value={url} onChange={event => setUrl(event.target.value)} className="form-input" disabled={busy || !!attempt.current} required />
       {attempt.current && !saving && <p role="status">Bấm Thử lại lưu để kiểm tra yêu cầu trước, tránh tạo trùng liên kết.</p>}
       <div style={{ display:'flex', justifyContent:'flex-end', gap:6 }}><button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => setShowAdd(false)}>Đóng</button><button type="submit" className="btn btn-primary btn-sm" disabled={busy || !title.trim() || !url.trim()}>{saving ? 'Đang lưu…' : attempt.current ? 'Thử lại lưu' : 'Lưu'}</button></div>
     </form>}
-    {loading && !bookmarks.length && <p role="status">Đang tải liên kết…</p>}
-    {!loading && !visibleError && !bookmarks.length && <p>Chưa có liên kết.</p>}
-    <div className="workspace-bookmark-grid">
-      {bookmarks.map(bookmark => <div className="bookmark-card" key={bookmark.id}>
-        <a href={/^https?:\/\//i.test(bookmark.url) ? bookmark.url : undefined} target="_blank" rel="noopener noreferrer" title={`${bookmark.title}\n${bookmark.url}`}><Globe size={15} aria-hidden="true" /><span>{bookmark.title}</span></a>
-        {!bookmark.is_global && <button type="button" className="bookmark-delete" disabled={busy} onClick={() => void handleDelete(bookmark.id)} title="Xóa liên kết" aria-label={`Xóa liên kết ${bookmark.title}`}><Trash2 size={14} /></button>}
-      </div>)}
+    <div className="bookmarks-results">
+      {!error && loadError && <div className="alert-error" role="alert">{loadError}<button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => void fetchBookmarks()}>Tải lại danh sách</button></div>}
+      {loading && !bookmarks.length && <CollectionLoading label="Đang tải liên kết…" />}
+      {!loading && !error && !loadError && !bookmarks.length && <p>Chưa có liên kết.</p>}
+      <div className="workspace-bookmark-grid">
+        {bookmarks.map(bookmark => <div className="bookmark-card" key={bookmark.id}>
+          <a href={/^https?:\/\//i.test(bookmark.url) ? bookmark.url : undefined} target="_blank" rel="noopener noreferrer" title={`${bookmark.title}\n${bookmark.url}`}><Globe size={15} aria-hidden="true" /><span>{bookmark.title}</span></a>
+          {!bookmark.is_global && <button type="button" className="bookmark-delete" disabled={busy} onClick={() => void handleDelete(bookmark.id)} title="Xóa liên kết" aria-label={`Xóa liên kết ${bookmark.title}`}><Trash2 size={14} /></button>}
+        </div>)}
+      </div>
     </div>
   </div>;
 }
