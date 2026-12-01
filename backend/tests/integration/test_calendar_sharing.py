@@ -155,12 +155,19 @@ class CalendarSharingTests(ApiTestCase):
         from app.db.models import User
         await self.enable()
         async with self.sessions() as db:
-            db.add_all([User(username=f'qa_{i:03}',email=f'qa_{i}@example.com',full_name=f'QA {i:03}',password_hash='unused') for i in range(23)])
+            db.add_all([User(username=f'qa_{i:03}',email=f'qa_{i}@example.com',full_name=f'QA {i:03}',employee_code=f'EMP-{i:03}',password_hash='unused') for i in range(23)])
             await db.commit()
         _,page=await self.request('GET','/api/access/accounts');self.assertEqual(len(page['items']),20);self.assertEqual(page['total'],25);self.assertTrue(page['has_more'])
         _,next_page=await self.request('GET','/api/access/accounts',query={'page':2});self.assertEqual(len(next_page['items']),5)
         self.assertFalse({row['id'] for row in page['items']} & {row['id'] for row in next_page['items']})
         _,enabled=await self.request('GET','/api/access/accounts',query={'shared':'true'});self.assertEqual([row['id'] for row in enabled['items']],['alice'])
+        for term in ('qa_5@example.com', 'EMP-005'):
+            code, matches = await self.request('GET', '/api/access/accounts', query={'q': term})
+            self.assertEqual(code, 200)
+            self.assertEqual([row['username'] for row in matches['items']], ['qa_005'])
+            code, matches = await self.request('GET', '/api/access/users', query={'q': term})
+            self.assertEqual(code, 200)
+            self.assertEqual(matches, [])
         for path in ['/api/access/accounts','/api/access/history','/api/access/users/alice']:
             code,_=await self.request('GET',path,user='bob');self.assertEqual(code,403,path)
         code,_=await self.request('GET','/api/access/accounts',query={'q':'a'});self.assertEqual(code,422)

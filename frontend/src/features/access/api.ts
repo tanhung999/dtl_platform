@@ -24,8 +24,4 @@ export const accessApi = {
     return read<AccountPage>('/api/access/accounts?'+params,signal);
   },
   account:(id:string,signal?:AbortSignal)=>read<Account>('/api/access/users/'+id,signal),
-  history:(target?:string,before?:string,signal?:AbortSignal)=>{
-    const params=new URLSearchParams();if(target)params.set('target_id',target);if(before)params.set('before',before);
-    return read<AuditPage>('/api/access/history?'+params,signal);
-  },
 };

@@ -17,5 +17,5 @@
 .platform-policy-footer>span { color:var(--text-muted); font-size:12px; }
 .platform-policy-footer>div { display:flex; flex-wrap:wrap; gap:8px; }
 .platform-permissions .access-revoke-confirm strong { display:flex; align-items:center; gap:8px; }
-@media(max-width:1050px) { .admin-layout { grid-template-columns:175px minmax(0,1fr); gap:16px; } .access-management { grid-template-columns:1fr; } .access-account-list { max-height:240px; overflow:auto; } }
+@media(max-width:1050px) { .admin-layout { grid-template-columns:175px minmax(0,1fr); gap:16px; } .access-management { grid-template-columns:1fr; } }
 @media(max-width:700px) { .admin-page { padding:18px 12px 28px; } .admin-layout { grid-template-columns:1fr; } .admin-sidebar { display:flex; flex-wrap:wrap; padding:8px; gap:4px; } .admin-sidebar>span { display:none; } .admin-sidebar>a { width:auto; flex:1 1 auto; justify-content:center; padding:10px; font-size:12px; } .admin-sidebar>a+a { margin-top:0; } .admin-card { padding:18px; } .platform-permission-set { grid-template-columns:1fr; } }
