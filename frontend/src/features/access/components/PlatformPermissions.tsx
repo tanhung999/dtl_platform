@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CalendarDays, Check, Save, ShieldCheck } from 'lucide-react';
 import { Account, accessApi, AssignmentScope, PlatformPolicy } from '../api';
+import { CollectionLoading } from '../../../components/CollectionLoading';
 import { platformPermissions } from '../platformPermissions';
 
 export function PlatformPermissions({ target, revision, onChanged, onBusy, onDirty }: {
@@ -48,7 +49,7 @@ export function PlatformPermissions({ target, revision, onChanged, onBusy, onDir
   };
   return <div className="platform-permissions">
     <div className="access-group-heading"><ShieldCheck size={20}/><h3>Quyền Platform</h3></div>
-    {!saved && !error && <p role="status">Đang tải quyền Platform…</p>}
+    {!saved && !error && <CollectionLoading label="Đang tải quyền Platform…" />}
     {saved && <>
       <fieldset className="platform-permission-set" disabled={busy || !target.is_active}><legend>Quản trị hệ thống</legend>
         {platformPermissions.filter(item => item.group === 'admin').map(item => <label key={item.code} className={`platform-permission-option ${draft.includes(item.code) ? 'is-checked' : ''}`}>

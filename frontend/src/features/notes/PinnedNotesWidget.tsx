@@ -1,5 +1,6 @@
 import { ArrowUpRight, Pin } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { CollectionLoading } from '../../components/CollectionLoading';
 import { Note } from '../../types';
 import { NoteCard } from './NoteCard';
 import { NoteModal } from './NoteModal';
@@ -158,34 +159,35 @@ export function PinnedNotesWidget({ onOpenAll }: PinnedNotesWidgetProps) {
         )}
       </div>
 
-      {(actionError || collection.error) && (
-        <div className="alert-error" role="alert">
-          {actionError || collection.error}
-          <button type="button" onClick={() => collection.refresh()}>Thử lại</button>
-        </div>
-      )}
-
-      {loading && !pinnedNotes.length ? (
-        <p className="notes-empty" role="status">Đang tải ghi chú đã ghim…</p>
-      ) : pinnedNotes.length === 0 ? (
-        <p className="notes-empty">Chưa có ghi chú nào được ghim.</p>
-      ) : (
-        <div className="pinned-notes-grid" aria-busy={loading}>
-          {pinnedNotes.map(note => (
-            <NoteCard
-              key={note.id}
-              note={note}
-              event={note.scheduled_event}
-              now={now}
-              disabled={actionBusy || loading}
-              onOpen={() => { void open(note); }}
-              onPin={() => { void change(note, { is_pinned: !note.is_pinned }); }}
-              onRestore={() => { void change(note, { is_archived: false }); }}
-              onDelete={() => setDeleteTarget(note)}
-            />
-          ))}
-        </div>
-      )}
+      <div className="pinned-notes-content">
+        {(actionError || collection.error) && (
+          <div className="alert-error" role="alert">
+            {actionError || collection.error}
+            <button type="button" onClick={() => collection.refresh()}>Thử lại</button>
+          </div>
+        )}
+        {loading && !pinnedNotes.length ? (
+          <CollectionLoading className="pinned-notes-grid" label="Đang tải ghi chú đã ghim…" count={2} />
+        ) : pinnedNotes.length ? (
+          <div className="pinned-notes-grid" aria-busy={loading}>
+            {pinnedNotes.map(note => (
+              <NoteCard
+                key={note.id}
+                note={note}
+                event={note.scheduled_event}
+                now={now}
+                disabled={actionBusy || loading}
+                onOpen={() => { void open(note); }}
+                onPin={() => { void change(note, { is_pinned: !note.is_pinned }); }}
+                onRestore={() => { void change(note, { is_archived: false }); }}
+                onDelete={() => setDeleteTarget(note)}
+              />
+            ))}
+          </div>
+        ) : !collection.error && (
+          <p className="notes-empty">Chưa có ghi chú nào được ghim.</p>
+        )}
+      </div>
 
       {deleteTarget && (
         <DeleteNoteDialog

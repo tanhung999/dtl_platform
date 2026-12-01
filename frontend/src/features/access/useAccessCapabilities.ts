@@ -1,11 +1,17 @@
 import { useEffect, useState } from 'react';
+import { readViewMemory, writeViewMemory } from '../../services/viewMemory';
 import { WORKSPACE_CHANGED } from '../realtime/useWorkspaceRealtime';
 import { useInvalidation } from '../realtime/useInvalidation';
 import { accessApi, Capabilities } from './api';
 
+const noCapabilities: Capabilities = { can_manage: false, can_share: false, can_assign_tasks: false };
+const adminNavView = 'admin-navigation';
+
 export function useAccessCapabilities(userId: string) {
-  const [capabilities, setCapabilities] = useState<Capabilities>({ can_manage: false, can_share: false, can_assign_tasks: false });
-  const [loading, setLoading] = useState(true), [error, setError] = useState('');
+  const [checked, setChecked] = useState<{ userId: string; capabilities: Capabilities; error: string }>();
+  const current = checked?.userId === userId ? checked : undefined;
+  const loading = current === undefined;
+  const adminNavPending = loading && readViewMemory(adminNavView, userId, () => false, value => value === true);
   const [revision, refresh] = useInvalidation();
   useEffect(() => {
     const changed = (event: Event) => {
@@ -23,11 +29,16 @@ export function useAccessCapabilities(userId: string) {
   useEffect(() => {
     const controller = new AbortController();
     accessApi.capabilities(controller.signal).then(value => {
-      if (!controller.signal.aborted) { setCapabilities(value); setError(''); setLoading(false); }
+      if (controller.signal.aborted) return;
+      writeViewMemory(adminNavView, userId, (value.can_access_admin ?? value.can_manage) === true);
+      setChecked({ userId, capabilities: value, error: '' });
     }).catch(reason => {
-      if (!controller.signal.aborted) { setCapabilities({ can_manage: false, can_share: false, can_assign_tasks: false }); setError(reason.message); setLoading(false); }
+      if (controller.signal.aborted) return;
+      writeViewMemory(adminNavView, userId, false);
+      const error = reason instanceof Error ? reason.message : 'Không thể kiểm tra quyền quản trị.';
+      setChecked({ userId, capabilities: noCapabilities, error });
     });
     return () => controller.abort();
   }, [userId, revision]);
-  return { ...capabilities, loading, error, refresh, revision };
+  return { ...(current?.capabilities ?? noCapabilities), loading, error: current?.error ?? '', adminNavPending, refresh, revision };
 }

@@ -205,8 +205,7 @@ button.calendar-count-chip { cursor: pointer; }
 .calendar-widget-event-location { display: flex; gap: 4px; align-items: center; color: var(--text-muted); font-size: 0.65rem; overflow-wrap: anywhere; }
 .calendar-widget-empty { display: flex; flex-direction: column; gap: 0.6rem; align-items: center; justify-content: center; padding: 0.8rem 0; color: var(--text-muted); }
 .calendar-widget-empty > svg { color: var(--text-sub); }
-.calendar-widget-empty p, .calendar-widget-message { font-size: 0.75rem; color: var(--text-muted); }
-.calendar-widget-message { text-align: center; padding: 1.5rem; }
+.calendar-widget-empty p { font-size: 0.75rem; color: var(--text-muted); }
 .calendar-widget-footer { display: flex; justify-content: space-between; gap: 0.5rem; padding-top: 0.75rem; border-top: 1px solid var(--border); }
 .calendar-text-button { display: inline-flex; align-items: center; gap: 0.25rem; border: 0; background: transparent; color: var(--accent-text); font: 600 0.73rem var(--font-family); cursor: pointer; }
 .calendar-text-button:hover { text-decoration: underline; }

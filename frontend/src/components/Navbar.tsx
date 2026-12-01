@@ -8,13 +8,14 @@ import { NavbarClock } from './NavbarClock';
 import { ThemeToggle } from './ThemeToggle';
 
 interface NavbarProps {
-  canManage: boolean; user: User; onOpenProfile: () => void; onLogout: () => void; onOpenNotifications: () => void;
+  canManage: boolean; adminNavPending: boolean; user: User; onOpenProfile: () => void; onLogout: () => void; onOpenNotifications: () => void;
 }
 
-export function Navbar({ canManage, user, onOpenProfile, onLogout, onOpenNotifications }: NavbarProps) {
+export function Navbar({ canManage, adminNavPending, user, onOpenProfile, onLogout, onOpenNotifications }: NavbarProps) {
   const location = useLocation();
   const isDashboard = location.pathname === '/' || location.pathname === workspaceRoutes.dashboard.path;
   const isAdmin = location.pathname.startsWith(workspaceRoutes.admin.path);
+  const adminButtonContent = <><ShieldCheck size={18} aria-hidden="true" /><span>Quản trị</span></>;
   const names = user.full_name.trim().split(/\s+/);
   const initials = (names[0]?.[0] || '') + (names.length > 1 ? names[names.length - 1][0] : '');
 
@@ -30,9 +31,12 @@ export function Navbar({ canManage, user, onOpenProfile, onLogout, onOpenNotific
         </Link>
         {canManage && (
           <Link to={workspaceRoutes.admin.path} className={`btn nav-admin ${isAdmin ? 'is-active' : ''}`} aria-label="Quản trị" title="Quản trị hệ thống">
-            <ShieldCheck size={18} aria-hidden="true" /><span>Quản trị</span>
+            {adminButtonContent}
           </Link>
         )}
+        {adminNavPending && <button className="btn nav-admin" type="button" disabled aria-busy="true" title="Đang kiểm tra quyền quản trị">
+          {adminButtonContent}
+        </button>}
       </nav>
     </div>
     <NavbarClock />

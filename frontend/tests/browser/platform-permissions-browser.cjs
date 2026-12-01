@@ -3,6 +3,12 @@ const { chromium } = require(process.env.PLATFORM_PLAYWRIGHT_PATH || '../.browse
 const assert = require('node:assert/strict');
 const base = process.env.PLATFORM_BASE_URL || 'http://127.0.0.1:5183';
 
+function deferResponse() {
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  return { pending, release };
+}
+
 (async () => {
   const browser = await chromium.launch({ channel: 'msedge', headless: true });
   try {
@@ -14,6 +20,8 @@ const base = process.env.PLATFORM_BASE_URL || 'http://127.0.0.1:5183';
       assignment_scope: { mode: 'current_department', department_ids: [] }, home_department_id: 'hr', departments };
     let writes = 0;
     let limited = false;
+    let catalog = [{ key: 'itam', display_name: 'DT Assets', icon_key: 'assets' }];
+    let catalogDelay, capabilityDelay;
     const errors = [];
     const page = await context.newPage();
     page.on('pageerror', error => errors.push(error.message));
@@ -26,7 +34,14 @@ const base = process.env.PLATFORM_BASE_URL || 'http://127.0.0.1:5183';
       const path = new URL(route.request().url()).pathname;
       const respond = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
       if (path === '/api/auth/me') return respond(user);
-      if (path === '/api/access/me') return respond({ can_manage: !limited, can_share: false, can_assign_tasks: false, can_access_admin: !limited });
+      if (path === '/api/access/me') {
+        await capabilityDelay?.pending;
+        return respond({ can_manage: !limited, can_share: false, can_assign_tasks: false, can_access_admin: !limited });
+      }
+      if (path === '/api/applications/me') {
+        await catalogDelay?.pending;
+        return respond(catalog);
+      }
       if (path === '/api/admin/users') return respond({ items: [], total: 0, page: 1, has_more: false });
       if (path === '/api/admin/organization') return respond({ departments, positions: [], work_locations: [] });
       if (path === '/api/workspace/stream') return route.fulfill({ status: 200, contentType: 'text/event-stream', body: 'data: {"kind":"ready","versions":{}}\n\n' });
@@ -51,14 +66,16 @@ const base = process.env.PLATFORM_BASE_URL || 'http://127.0.0.1:5183';
     const save = page.getByRole('button', { name: 'Lưu quyền Platform', exact: true });
     await save.waitFor();
     assert.equal(await save.isDisabled(), true);
-    assert.equal(await page.getByRole('checkbox').count(), 3);
+    assert.equal(await page.locator('.platform-permission-option input[type="checkbox"]').count(), 4);
+    assert.equal(await page.getByRole('checkbox', { name: /Thêm người theo dõi khác phòng ban/ }).count(), 1);
     assert.equal(await page.getByRole('checkbox', { name: 'Quản lý cơ cấu tổ chức', exact: true }).count(), 0);
     assert.equal(await page.getByRole('checkbox', { name: 'Quản lý ứng dụng', exact: true }).count(), 0);
-    assert.equal(await page.locator('.admin-sidebar').getByRole('link').count(), 4);
+    assert.equal(await page.locator('.admin-sidebar').getByRole('link').count(), 5);
     const menu = await page.locator('.admin-sidebar').boundingBox();
     const content = await page.locator('.admin-content').boundingBox();
-    assert.ok(menu.width > 900 && Math.abs(menu.x - content.x) < 4, 'navigation should use the top, not an empty left sidebar');
+    assert.ok(menu.x + menu.width <= content.x, 'desktop navigation should sit to the left of the workspace');
     assert.equal(await page.locator('.admin-sidebar').getByRole('link', { name: 'Tài khoản', exact: true }).count(), 1);
+    assert.equal(await page.locator('.admin-sidebar').getByRole('link', { name: 'Nhật ký hệ thống', exact: true }).count(), 1);
     const share = page.getByRole('checkbox', { name: /Chia sẻ lịch cá nhân/ });
     await share.check();
     await save.click();
@@ -126,7 +143,40 @@ const base = process.env.PLATFORM_BASE_URL || 'http://127.0.0.1:5183';
       await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; document.body.dataset.theme = 'light'; });
       await page.screenshot({ path: process.env.PLATFORM_SCREENSHOT, fullPage: true });
     }
+    await page.goto(base + '/homepage');
+    const nav = page.getByRole('navigation', { name: 'Điều hướng chính' });
+    const adminLink = nav.getByRole('link', { name: 'Quản trị', exact: true });
+    const pendingAdmin = nav.getByRole('button', { name: 'Quản trị', exact: true });
+    const assetsCard = page.getByRole('button', { name: 'Mở DT Assets', exact: true });
+    await assetsCard.waitFor();
+    await adminLink.waitFor();
+
+    catalogDelay = deferResponse();
+    capabilityDelay = deferResponse();
+    catalog = [{ ...catalog[0], display_name: 'DT Assets mới' }];
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await pendingAdmin.waitFor();
+    await assetsCard.waitFor();
+    assert.ok(await pendingAdmin.isDisabled());
+    assert.equal(await adminLink.count(), 0);
+    const pendingSize = await pendingAdmin.boundingBox();
+    catalogDelay.release();
+    capabilityDelay.release();
+    await page.getByRole('button', { name: 'Mở DT Assets mới', exact: true }).waitFor();
+    await adminLink.waitFor();
+    assert.equal(await assetsCard.count(), 0);
+    const activeSize = await adminLink.boundingBox();
+    assert.ok(Math.abs(pendingSize.width - activeSize.width) <= 1 && Math.abs(pendingSize.height - activeSize.height) <= 1);
+
+    limited = true;
+    capabilityDelay = deferResponse();
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await pendingAdmin.waitFor();
+    assert.equal(await adminLink.count(), 0);
+    capabilityDelay.release();
+    await pendingAdmin.waitFor({ state: 'hidden' });
+    assert.equal(await adminLink.count(), 0);
     assert.deepEqual(errors, []);
-    console.log('PASS: unified admin controls all four sections; no separate organization/application switches; saved state, save, revoke confirmation, conflicts and nine responsive themes. No real data used.');
+    console.log('PASS administration navigation, permission changes, responsive themes and reload with delayed catalog and capabilities.');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useRef, useState } from 'react';
 import { Building2, Check, MapPin, Pencil, Plus, Search, Trash2, Users, X } from 'lucide-react';
 import { requestWithTimeout } from '../../services/requestTimeout';
 import { sameFields } from '../../services/unchanged';
+import { CollectionLoading } from '../../components/CollectionLoading';
 
 type Item = { id: string; code: string; name: string; is_active: boolean; department_id?: string };
 type Catalog = { departments: Item[]; positions: Item[]; work_locations: Item[] };
@@ -20,10 +21,19 @@ export function OrganizationManagement() {
   const [active, setActive] = useState(true), [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [success, setSuccess] = useState('');
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(''), [retry, setRetry] = useState(0);
   const submitting = useRef(false);
   const reset = () => { setEditing(undefined); setName(''); setCode(''); setDepartment(''); setActive(true); };
-  const load = () => requestWithTimeout<Catalog>('/api/admin/organization').then(setData);
-  useEffect(() => { load().catch(e => setError(e.message)).finally(() => setLoading(false)); }, []);
+  const load = (signal?: AbortSignal) => requestWithTimeout<Catalog>('/api/admin/organization', { signal, cache: 'no-store' })
+    .then(value => { if (!signal?.aborted) setData(value); });
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true); setLoadError('');
+    void load(controller.signal).catch(reason => {
+      if (!controller.signal.aborted) setLoadError((reason as Error).message);
+    }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [retry]);
   const payload = { name: name.trim(), code: code.trim().toUpperCase(), is_active: active, department_id: kind === 'positions' ? department : null };
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -64,11 +74,17 @@ export function OrganizationManagement() {
       {editing && kind === 'positions' && editing.department_id !== department && <p className="organization-transfer-warning">Chuyển vị trí sang phòng ban khác sẽ thu hồi quyền giao việc đã cấp riêng của các tài khoản đang giữ vị trí này.</p>}
     </form>
     {error && <p className="alert-error" role="alert">{error}</p>}{success && <p className="access-success" role="status"><Check size={16}/>{success}</p>}
-    <div className="organization-list-toolbar"><label><Search size={16}/><input aria-label="Tìm trong cơ cấu tổ chức" placeholder="Tìm theo tên hoặc mã…" value={query} onChange={e => setQuery(e.target.value)}/></label><span>{filtered.length} mục</span></div>
-    <div className="organization-list" aria-busy={loading}>{loading ? <p role="status">Đang tải…</p> : !filtered.length ? <p className="organization-empty">{query.trim() ? 'Không tìm thấy kết quả phù hợp.' : 'Chưa có dữ liệu trong nhóm này.'}</p> : filtered.map(item => <div key={item.id}>
-      <strong>{item.name}<small className={`organization-state ${item.is_active ? '' : 'is-inactive'}`}>{item.is_active ? 'Hoạt động' : 'Đã ngừng'}</small></strong>
-      <span>{item.code}{item.department_id ? ` · ${data.departments.find(x => x.id === item.department_id)?.name || ''}` : ''}</span>
-      <div className="organization-item-actions"><button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => { setEditing(item); setName(item.name); setCode(item.code); setDepartment(item.department_id || ''); setActive(item.is_active); setError(''); setSuccess(''); }}><Pencil size={14}/>Sửa</button><button type="button" className="btn btn-danger-outline btn-sm" disabled={busy} onClick={() => void remove(item)} aria-label={`Xóa ${item.name}`}><Trash2 size={14}/></button></div>
-    </div>)}</div>
+    <div className="organization-list-toolbar"><label><Search size={16}/><input aria-label="Tìm trong cơ cấu tổ chức" placeholder="Tìm theo tên hoặc mã…" value={query} onChange={e => setQuery(e.target.value)}/></label><span>{loading ? 'Đang tải…' : loadError ? '' : `${filtered.length} mục`}</span></div>
+    <div className="collection-viewport admin-list-viewport organization-results" role="region" aria-label="Danh sách cơ cấu tổ chức" tabIndex={0}>
+      {loading ? <CollectionLoading label="Đang tải cơ cấu tổ chức…" /> : loadError ? (
+        <div className="alert-error" role="alert"><p>{loadError}</p><button type="button" className="btn btn-outline btn-sm" onClick={() => setRetry(value => value + 1)}>Thử lại</button></div>
+      ) : !filtered.length ? <p className="organization-empty">{query.trim() ? 'Không tìm thấy kết quả phù hợp.' : 'Chưa có dữ liệu trong nhóm này.'}</p> : (
+        <div className="organization-list">{filtered.map(item => <div key={item.id}>
+          <strong>{item.name}<small className={`organization-state ${item.is_active ? '' : 'is-inactive'}`}>{item.is_active ? 'Hoạt động' : 'Đã ngừng'}</small></strong>
+          <span>{item.code}{item.department_id ? ` · ${data.departments.find(x => x.id === item.department_id)?.name || ''}` : ''}</span>
+          <div className="organization-item-actions"><button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => { setEditing(item); setName(item.name); setCode(item.code); setDepartment(item.department_id || ''); setActive(item.is_active); setError(''); setSuccess(''); }}><Pencil size={14}/>Sửa</button><button type="button" className="btn btn-danger-outline btn-sm" disabled={busy} onClick={() => void remove(item)} aria-label={`Xóa ${item.name}`}><Trash2 size={14}/></button></div>
+        </div>)}</div>
+      )}
+    </div>
   </section>;
 }

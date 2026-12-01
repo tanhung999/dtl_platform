@@ -1,5 +1,6 @@
 from typing import Annotated
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -8,7 +9,7 @@ from app.core.database import get_db
 from app.core.security import create_access_token, verify_password, hash_password
 from app.db.models import User, utcnow
 from app.db.organization import Department, Position, WorkLocation
-from app.modules.auth.dependencies import get_current_user
+from app.modules.auth.dependencies import bearer_scheme, get_current_user
 from app.modules.auth.schemas import (
     LoginRequest,
     TokenResponse,
@@ -16,7 +17,8 @@ from app.modules.auth.schemas import (
     ProfileUpdate,
     ChangePasswordRequest,
 )
-from app.modules.auth.oidc import authenticate_password
+from app.modules.auth.oidc import OidcPasswordError, authenticate_password
+from app.modules.system_log.events import activity, find_login_account, record_rejection
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 
@@ -28,11 +30,17 @@ async def login(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ):
     if settings.OIDC_ENABLED:
-        user, session_token = await authenticate_password(
-            db,
-            payload.username.strip(),
-            payload.password,
-        )
+        try:
+            user, session_token = await authenticate_password(db, payload.username.strip(), payload.password)
+        except HTTPException as error:
+            account = await find_login_account(db, payload.username)
+            result = 'denied' if error.status_code in {401, 403} else 'failure'
+            reason = error.audit_reason if isinstance(error, OidcPasswordError) else {
+                401: 'invalid_credentials', 403: 'account_unavailable',
+            }.get(error.status_code, 'identity_unavailable')
+            await record_rejection(db, activity('sign_in', result, account, source='keycloak', reason=reason))
+            raise
+        db.add(activity('sign_in', 'success', user, source='keycloak'))
         response.set_cookie(
             settings.OIDC_SESSION_COOKIE_NAME,
             session_token,
@@ -56,12 +64,15 @@ async def login(
     user = result.scalar_one_or_none()
 
     if not user or not verify_password(payload.password, user.password_hash):
+        reason = 'invalid_credentials' if user else 'unknown_account'
+        await record_rejection(db, activity('sign_in', 'denied', user, reason=reason))
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Tên đăng nhập hoặc mật khẩu không chính xác.",
         )
 
     if not user.is_active:
+        await record_rejection(db, activity('sign_in', 'denied', user, reason='account_disabled'))
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Tài khoản của bạn đã bị dừng hoạt động.",
@@ -75,6 +86,7 @@ async def login(
     }
     access_token = create_access_token(token_data)
     expires_in = settings.ACCESS_TOKEN_MINUTES * 60
+    db.add(activity('sign_in', 'success', user))
 
     return TokenResponse(
         access_token=access_token,
@@ -157,7 +169,7 @@ async def change_password(
         from app.modules.auth.oidc import end_user_sessions
         from app.modules.access.audit import record
         await keycloak_user_admin.reset_password(user.identity_subject, payload.new_password)
-        await end_user_sessions(db, user)
+        await end_user_sessions(db, user, actor=user, reason='password_changed')
         record(db, user, user, 'user_password_reset', {'self_service': True})
         return {'success': True, 'message': 'Đã đổi mật khẩu. Vui lòng đăng nhập lại.', 'reauthenticate': True}
     if not verify_password(payload.current_password, user.password_hash):
@@ -174,5 +186,18 @@ async def change_password(
 
 
 @router.post("/logout", status_code=204)
-async def logout():
-    return None
+async def logout(
+    request: Request,
+    response: Response,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
+):
+    # Cookie sessions are ended and recorded by the OIDC logout endpoint.
+    if credentials:
+        try:
+            user = await get_current_user(request, response, credentials, db)
+        except HTTPException as error:
+            if error.status_code != 401:
+                raise
+        else:
+            db.add(activity('sign_out', 'success', user, reason='client_sign_out'))

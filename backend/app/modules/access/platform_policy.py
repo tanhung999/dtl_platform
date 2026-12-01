@@ -156,6 +156,8 @@ async def save_policy(db, actor, target_id, payload):
         'follower_departments_after': follower_department_ids,
         'follower_department_names_before': [item['name'] for item in current['departments'] if item['id'] in current['follower_department_ids']],
         'follower_department_names_after': [item['name'] for item in current['departments'] if item['id'] in follower_department_ids],
+        'scope_department_names_before': [item['name'] for item in current['departments']
+                                          if item['id'] in current['assignment_scope']['department_ids']],
         'scope_department_names': [item['name'] for item in current['departments'] if item['id'] in scope['department_ids']]})
     mark_changed(db, target_id, 'calendar-sharing')
     mark_changed(db, actor.id, 'calendar-sharing')

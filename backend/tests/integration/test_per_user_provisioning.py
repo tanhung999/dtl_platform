@@ -6,6 +6,7 @@ from sqlalchemy import select
 from tests.integration.test_policy_handover import PolicyHandoverTests
 from app.core.config import settings
 from app.db.applications import (
+    Application,
     ApplicationProvisioningPolicy,
     ApplicationPolicyOwnership,
     UserApplicationAccess,
@@ -16,6 +17,37 @@ from app.modules.applications import provisioning as module
 
 
 class ProvisioningTests(PolicyHandoverTests):
+    async def test_hrm_unlink_timeout_denies_entitlement_and_can_be_retried(self):
+        async with self.sessions() as db:
+            db.add(Application(key="hrm", display_name="HRM", launch_url="http://localhost", permission_prefix="hrm"))
+            await db.flush()
+            db.add(UserApplicationAccess(user_id="bob", application_key="hrm", enabled=True))
+            await db.commit()
+
+        operation = str(uuid4())
+        payload = {"operation_id": operation, "external_user_id": "123", "expected_revision": "c" * 64}
+        linked = {"state": "linked", "account": {"id": "123"}, "snapshot": {"revision": payload["expected_revision"]}}
+        path = self.base("hrm") + "/unlink"
+        with patch.object(module, "remote", AsyncMock(side_effect=[linked, HTTPException(503)])):
+            status, _ = await self.request("POST", path, payload={**payload, "expected_version": 0})
+        self.assertEqual(status, 503)
+        secret = "hrm-test-integration-secret-for-unlink"
+        with patch.object(settings, "INTEGRATION_HRM_SECRET", secret):
+            status, access = await self.request(
+                "GET", f"/api/integrations/applications/hrm/subjects/{self.subject}",
+                user=None, headers_extra={"X-DTL-Integration-Secret": secret},
+            )
+        self.assertEqual(status, 200, access)
+        self.assertFalse(access["allowed"])
+
+        receipt = {"operation_id": operation, "external_user_id": payload["external_user_id"]}
+        with patch.object(module, "remote", AsyncMock(return_value=receipt)):
+            status, result = await self.request("POST", path, payload={**payload, "expected_version": 1})
+        self.assertEqual(status, 200, result)
+        async with self.sessions() as db:
+            self.assertFalse((await db.get(UserApplicationAccess, ("bob", "hrm"))).enabled)
+            self.assertTrue((await db.get(UserApplicationAccess, ("bob", "workflows"))).enabled)
+
     async def test_definitive_unlink_rejection_allows_selecting_fresh_revision(self):
         linked = {'state': 'linked', 'account': {'id': '123'}, 'snapshot': {'revision': 'c' * 64}}
         with patch.object(module, 'remote', AsyncMock(side_effect=[linked, HTTPException(409, 'rights changed')])):

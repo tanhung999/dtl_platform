@@ -10,6 +10,7 @@ import httpx
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Response
 from fastapi.responses import RedirectResponse
+from jwt import PyJWTError
 from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,9 +19,16 @@ from app.core.database import get_db
 from app.core.security import decode_oidc_access_token, decode_oidc_id_token
 from app.db.applications import Application, OidcAuthorizationState, OidcSession
 from app.db.models import User
+from app.modules.system_log.events import activity, record_rejection
 
 router = APIRouter(prefix="/api/auth/oidc", tags=["OIDC authentication"])
 STATE_COOKIE = "dtl_oidc_state"
+
+
+class OidcPasswordError(HTTPException):
+    def __init__(self, status_code: int, detail: str, audit_reason: str):
+        super().__init__(status_code, detail)
+        self.audit_reason = audit_reason
 
 
 async def revoke_platform_sessions(db: AsyncSession, user_id: str) -> None:
@@ -29,7 +37,9 @@ async def revoke_platform_sessions(db: AsyncSession, user_id: str) -> None:
     ).values(revoked_at=datetime.now(timezone.utc)))
 
 
-async def end_user_sessions(db: AsyncSession, user: User) -> None:
+async def end_user_sessions(
+    db: AsyncSession, user: User, *, actor: User | None = None, reason: str = 'security_revocation',
+) -> None:
     from app.modules.applications.security_events import enqueue_revocation
     await enqueue_revocation(db, user)
     await revoke_platform_sessions(db, user.id)
@@ -40,6 +50,7 @@ async def end_user_sessions(db: AsyncSession, user: User) -> None:
         # Local revocation must still commit if Keycloak logout is unavailable.
         import logging
         logging.getLogger(__name__).warning('Keycloak logout failed after local session revocation')
+    db.add(activity('session_revoked', 'success', user, actor=actor, reason=reason))
 
 
 def _hash(value: str) -> str:
@@ -76,7 +87,7 @@ async def authenticate_password(
 ) -> tuple[User, str]:
     """Authenticate against Keycloak without exposing Keycloak UI to the browser."""
     if not settings.OIDC_ENABLED or not settings.OIDC_CLIENT_SECRET:
-        raise HTTPException(503, "Đăng nhập tập trung chưa được cấu hình.")
+        raise OidcPasswordError(503, "Đăng nhập tập trung chưa được cấu hình.", 'oidc_not_configured')
     try:
         async with httpx.AsyncClient(timeout=10) as client:
             token_response = await client.post(_token_endpoint(), data={
@@ -88,17 +99,19 @@ async def authenticate_password(
                 "password": password,
             })
     except httpx.HTTPError as exc:
-        raise HTTPException(503, "Không thể kết nối dịch vụ xác thực.") from exc
+        raise OidcPasswordError(503, "Không thể kết nối dịch vụ xác thực.", 'identity_unreachable') from exc
     if token_response.status_code in {400, 401}:
-        raise HTTPException(401, "Tên đăng nhập hoặc mật khẩu không chính xác.")
+        raise OidcPasswordError(401, "Tên đăng nhập hoặc mật khẩu không chính xác.", 'keycloak_credentials_rejected')
     if token_response.status_code != 200:
-        raise HTTPException(503, "Dịch vụ xác thực tạm thời không khả dụng.")
-    tokens = token_response.json()
+        raise OidcPasswordError(503, "Dịch vụ xác thực tạm thời không khả dụng.", 'identity_unavailable')
     try:
+        tokens = token_response.json()
         claims = decode_oidc_access_token(tokens["access_token"])
-        subject = str(claims["sub"])
-    except (KeyError, ValueError) as exc:
-        raise HTTPException(401, "Phản hồi xác thực không hợp lệ.") from exc
+        subject = claims["sub"]
+        if not isinstance(subject, str) or not subject:
+            raise ValueError('Missing OIDC subject')
+    except (KeyError, ValueError, TypeError, PyJWTError) as exc:
+        raise OidcPasswordError(401, "Phản hồi xác thực không hợp lệ.", 'invalid_oidc_response') from exc
     user = await db.scalar(select(User).where(User.identity_subject == subject))
     if user is None and settings.OIDC_AUTO_LINK_EXISTING_USERS:
         preferred_username = str(claims.get("preferred_username") or username).strip().lower()
@@ -110,7 +123,8 @@ async def authenticate_password(
         if user:
             user.identity_subject = subject
     if not user or not user.is_active:
-        raise HTTPException(403, "Tài khoản chưa được liên kết hoặc đã bị khóa.")
+        reason = 'account_disabled' if user else 'account_not_linked'
+        raise OidcPasswordError(403, "Tài khoản chưa được liên kết hoặc đã bị khóa.", reason)
     now = datetime.now(timezone.utc)
     session_token = secrets.token_urlsafe(48)
     db.add(OidcSession(
@@ -155,30 +169,43 @@ async def oidc_callback(
     db: AsyncSession = Depends(get_db, scope="function"),
 ):
     if not state_cookie or not secrets.compare_digest(state, state_cookie):
+        await record_rejection(db, activity('sign_in', 'denied', source='keycloak', reason='invalid_oidc_state'))
         raise HTTPException(400, "Phiên đăng nhập OIDC không hợp lệ.")
     row = await db.scalar(select(OidcAuthorizationState).where(
         OidcAuthorizationState.state_hash == _hash(state)).with_for_update())
     now = datetime.now(timezone.utc)
     if not row or row.expires_at <= now:
+        await record_rejection(db, activity('sign_in', 'denied', source='keycloak', reason='oidc_session_expired'))
         raise HTTPException(400, "Phiên đăng nhập OIDC đã hết hạn.")
     await db.delete(row)
-    async with httpx.AsyncClient(timeout=10) as client:
-        token_response = await client.post(_token_endpoint(), data={
-            "grant_type": "authorization_code",
-            "client_id": settings.OIDC_CLIENT_ID,
-            "client_secret": settings.OIDC_CLIENT_SECRET,
-            "redirect_uri": settings.OIDC_REDIRECT_URI,
-            "code": code,
-            "code_verifier": _decrypt(row.verifier_encrypted),
-        })
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            token_response = await client.post(_token_endpoint(), data={
+                "grant_type": "authorization_code",
+                "client_id": settings.OIDC_CLIENT_ID,
+                "client_secret": settings.OIDC_CLIENT_SECRET,
+                "redirect_uri": settings.OIDC_REDIRECT_URI,
+                "code": code,
+                "code_verifier": _decrypt(row.verifier_encrypted),
+            })
+    except httpx.HTTPError as exc:
+        await record_rejection(db, activity('sign_in', 'failure', source='keycloak', reason='identity_unreachable'))
+        raise HTTPException(503, 'Không thể kết nối dịch vụ xác thực.') from exc
     if token_response.status_code != 200:
+        unavailable = token_response.status_code >= 500
+        await record_rejection(db, activity('sign_in', 'failure' if unavailable else 'denied', source='keycloak',
+            reason='identity_unavailable' if unavailable else 'oidc_code_rejected'))
         raise HTTPException(401, "Keycloak từ chối mã đăng nhập.")
-    tokens = token_response.json()
-    claims = decode_oidc_access_token(tokens["access_token"])
-    id_claims = decode_oidc_id_token(tokens["id_token"], row.nonce)
-    if id_claims.get("sub") != claims.get("sub"):
-        raise HTTPException(401, "Danh tính OIDC không nhất quán.")
-    subject = claims["sub"]
+    try:
+        tokens = token_response.json()
+        claims = decode_oidc_access_token(tokens["access_token"])
+        id_claims = decode_oidc_id_token(tokens["id_token"], row.nonce)
+        subject = claims["sub"]
+        if id_claims.get("sub") != subject:
+            raise ValueError('OIDC subject mismatch')
+    except (KeyError, ValueError, TypeError, PyJWTError) as exc:
+        await record_rejection(db, activity('sign_in', 'denied', source='keycloak', reason='invalid_oidc_response'))
+        raise HTTPException(401, "Danh tính OIDC không nhất quán.") from exc
     user = await db.scalar(select(User).where(User.identity_subject == subject))
     if user is None and settings.OIDC_AUTO_LINK_EXISTING_USERS:
         username, email = claims.get("preferred_username"), claims.get("email")
@@ -189,6 +216,8 @@ async def oidc_callback(
         if user:
             user.identity_subject = subject
     if not user or not user.is_active:
+        reason = 'account_disabled' if user else 'account_not_linked'
+        await record_rejection(db, activity('sign_in', 'denied', user, source='keycloak', reason=reason))
         raise HTTPException(403, "Tài khoản chưa được liên kết hoặc đã bị khóa.")
     session_token = secrets.token_urlsafe(48)
     expires_at = now + timedelta(hours=settings.OIDC_SESSION_HOURS)
@@ -204,6 +233,7 @@ async def oidc_callback(
         max_age=settings.OIDC_SESSION_HOURS * 3600, httponly=True,
         secure=settings.OIDC_SESSION_COOKIE_SECURE, samesite="lax", path="/")
     redirect.delete_cookie(STATE_COOKIE, path="/api/auth/oidc")
+    db.add(activity('sign_in', 'success', user, source='keycloak'))
     return redirect
 
 
@@ -221,6 +251,8 @@ async def oidc_logout(
         ).with_for_update())
         if session:
             session.revoked_at = datetime.now(timezone.utc)
+            user = await db.get(User, session.user_id)
+            db.add(activity('sign_out', 'success', user, source='keycloak'))
             if session.refresh_token_encrypted:
                 refresh_token = _decrypt(session.refresh_token_encrypted)
     if refresh_token:

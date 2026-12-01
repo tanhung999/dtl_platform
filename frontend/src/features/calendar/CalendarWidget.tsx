@@ -21,6 +21,7 @@ import { calendarApi } from './api';
 import { useCalendarDays } from './hooks/useCalendarDays';
 import { Task } from '../../types';
 import { FeatureIcon } from '../../components/FeatureIcon';
+import { CollectionLoading } from '../../components/CollectionLoading';
 
 interface Props { onOpenCalendar: (date: Date) => void }
 
@@ -73,8 +74,6 @@ export function CalendarWidget({ onOpenCalendar }: Props) {
     <div className="calendar-widget-date"><div><span className="calendar-eyebrow">{dateKey(date) === todayKey ? 'HÔM NAY' : 'LỊCH TRONG NGÀY'}</span><h3>{formatDate(date, { day: 'numeric', month: 'long', year: 'numeric' })}</h3></div>
       <div className="calendar-inline-actions"><button type="button" className="calendar-icon-button" aria-label="Ngày trước" onClick={() => setDate(addDays(date, -1))}><ChevronLeft size={17} /></button><button type="button" className="calendar-icon-button" aria-label="Ngày sau" onClick={() => setDate(addDays(date, 1))}><ChevronRight size={17} /></button></div>
     </div>
-    {(data.truncated || deadlineData.truncated) && <p role="status">Đang hiển thị một phần dữ liệu. Mở Lịch và chọn “Tải thêm” để xem đầy đủ.</p>}
-    {(openError || dayData.error) && <p role="alert">{openError || dayData.error}</p>}
     <div className="calendar-widget-week">{days.map((day, index) => {
       const dayTasks = deadlineData.tasks.filter(task => task.due_date === dateKey(day));
       const hasItems = dayData.days ? dayData.days[dateKey(day)]?.events > 0 || dayData.days[dateKey(day)]?.notes > 0 || dayData.days[dateKey(day)]?.tasks > 0 : eventsOnDay(data.events, day).length > 0 || dayTasks.length > 0;
@@ -83,11 +82,13 @@ export function CalendarWidget({ onOpenCalendar }: Props) {
       return <button type="button" key={dateKey(day)} data-date={dateKey(day)} data-has-items={hasItems} aria-label={formatDate(day, { dateStyle: 'full' })} aria-description={description} aria-pressed={dateKey(day) === dateKey(date)} onClick={() => setDate(day)} className={`${dateKey(day) === dateKey(date) ? 'is-selected' : ''} ${dateKey(day) === todayKey ? 'is-today' : ''}`}><span>{WEEKDAYS[index]}</span><strong>{day.getUTCDate()}</strong><span className="calendar-widget-day-marker">{hasItems && <span className={`calendar-widget-day-dot ${needsAttention ? 'needs-attention' : dateKey(day) < todayKey ? 'is-past' : dateKey(day) > todayKey ? 'is-future' : ''}`} title={description} aria-hidden="true" />}</span></button>;
     })}</div>
     <div className="calendar-widget-events" aria-live="polite" tabIndex={0} role="region" aria-label="Lịch và công việc trong ngày">
+      {(data.truncated || deadlineData.truncated) && <p role="status">Đang hiển thị một phần dữ liệu. Mở Lịch và chọn “Tải thêm” để xem đầy đủ.</p>}
+      {(openError || dayData.error) && <p role="alert">{openError || dayData.error}</p>}
       {deadlineData.error && <p role="alert" className="calendar-error-state">{deadlineData.error}<button type="button" className="calendar-text-button" onClick={tasksData.refresh}>Thử lại</button></p>}
       {tasksData.error && <p role="alert" className="calendar-error-state">{tasksData.error}</p>}
       <OverdueGroup title="Việc quá hạn" items={isToday ? undefined : overdueTasks} />
       {renderTasks('deadlines', 'Công việc', pendingTasks)}
-      {initialCalendarLoading || initialDeadlineLoading ? <p className="calendar-widget-message">Đang tải lịch…</p>
+      {initialCalendarLoading || initialDeadlineLoading ? <CollectionLoading className="calendar-widget-message" label="Đang tải lịch…" count={2} />
         : data.error ? <div role="alert" className="calendar-error-state"><p>{data.error}</p><button type="button" className="btn btn-outline btn-sm" onClick={data.refresh}>Thử lại</button></div>
         : eventGroups.map(group => group.items.length > 0 && <section key={group.key} className="calendar-widget-group" data-calendar-group={group.key} aria-label={group.title}><h4>{group.title}<span><AnimatedCount value={group.items.length} /></span></h4>{group.items.map(renderEvent)}</section>)}
       {renderTasks('completed', 'Việc đã xong', completedTasks)}

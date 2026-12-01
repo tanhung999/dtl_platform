@@ -10,6 +10,7 @@ services:
     environment:
       - APP_ENV=${APP_ENV:-development}
       - DEBUG=false
+      - FORWARDED_ALLOW_IPS=${PLATFORM_FORWARDED_ALLOW_IPS:-127.0.0.1}
       - ALLOW_INSECURE_LOCAL_CONFIG=${ALLOW_INSECURE_LOCAL_CONFIG:-true}
       - DB_POOL_SIZE=10
       - DB_MAX_OVERFLOW=2

@@ -3,6 +3,7 @@ import { ShieldCheck, CheckCircle2, ChevronDown, ChevronUp, History, LayoutGrid,
 import { accessApi, Account } from './api';
 import { AccessAccountList } from './components/AccessAccountList';
 import { AccessHistory } from './components/AccessHistory';
+import { CollectionLoading } from '../../components/CollectionLoading';
 import { appsApi, UserApplicationAccess } from '../apps/api';
 import { ApplicationAccountLifecycle } from './components/ApplicationAccountLifecycle';
 import { sameFields } from '../../services/unchanged';
@@ -80,7 +81,7 @@ export function AccessManagement({ onChanged, revision, managePlatform, manageAp
     <AccessAccountList selectedId={target?.id} onSelect={choose} disabled={busy || !!applicationBusy} revision={revision} />
     <section className="admin-card access-permissions-card" aria-labelledby="access-permissions-heading">
       <h2 id="access-permissions-heading">Quyền của tài khoản</h2>
-      {!target ? <div className="admin-empty"><UserRound size={32} /><p>Chọn một tài khoản ở bên trái để quản lý quyền.</p></div> : <>
+      {!target ? <div className="admin-empty"><UserRound size={32} /><p>Chọn một tài khoản trong danh sách để quản lý quyền.</p></div> : <>
         <div className="access-selected-account"><div className="access-avatar">{target.full_name.charAt(0).toUpperCase()}</div><div><h3>{target.full_name}</h3><span>@{target.username}</span></div></div>
         <div className="access-section-tabs" role="tablist" aria-label="Nhóm phân quyền" onKeyDown={event => {
           if (managePlatform && manageApplications && !busy && !applicationBusy && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
@@ -92,11 +93,11 @@ export function AccessManagement({ onChanged, revision, managePlatform, manageAp
           {managePlatform && <button id="access-tab-platform" type="button" role="tab" aria-controls="access-panel-platform" tabIndex={activeTab === 'platform' ? 0 : -1} aria-selected={activeTab === 'platform'} disabled={busy || !!applicationBusy} onClick={() => setTab('platform')}><ShieldCheck size={16}/>Platform{platformDirty && <span aria-label="Chưa lưu"> •</span>}</button>}
           {manageApplications && <button id="access-tab-applications" type="button" role="tab" aria-controls="access-panel-applications" tabIndex={activeTab === 'applications' ? 0 : -1} aria-selected={activeTab === 'applications'} disabled={busy || !!applicationBusy} onClick={() => setTab('applications')}><LayoutGrid size={16}/>Ứng dụng</button>}
         </div>
-        {managePlatform && <div id="access-panel-platform" role="tabpanel" aria-labelledby="access-tab-platform" hidden={activeTab !== 'platform'}><PlatformPermissions key={target.id} target={target} revision={revision} onChanged={onChanged} onBusy={setBusy} onDirty={setPlatformDirty}/></div>}
-        {manageApplications && <div id="access-panel-applications" role="tabpanel" aria-labelledby="access-tab-applications" hidden={activeTab !== 'applications'}>
+        {managePlatform && <div id="access-panel-platform" className="collection-viewport admin-list-viewport access-detail-viewport" role="tabpanel" aria-labelledby="access-tab-platform" tabIndex={0} hidden={activeTab !== 'platform'}><PlatformPermissions key={target.id} target={target} revision={revision} onChanged={onChanged} onBusy={setBusy} onDirty={setPlatformDirty}/></div>}
+        {manageApplications && <div id="access-panel-applications" className="collection-viewport admin-list-viewport access-detail-viewport" role="tabpanel" aria-labelledby="access-tab-applications" tabIndex={0} hidden={activeTab !== 'applications'}>
         <div className="access-central-note"><strong>{applications.filter(item=>item.enabled).length}/{applications.length} ứng dụng được cấp</strong><span>Chọn vai trò và quyền nghiệp vụ cho từng ứng dụng.</span></div>
         <div className="access-permission-group"><div className="access-group-heading"><LayoutGrid size={19} /><h3>Ứng dụng doanh nghiệp</h3></div>
-          {applicationLoading && <p role="status">Đang tải quyền ứng dụng…</p>}
+          {applicationLoading && <CollectionLoading label="Đang tải quyền ứng dụng…" />}
           {!applicationLoading && !applications.length && !error && <p className="access-permission-note">Chưa có ứng dụng nào được đăng ký.</p>}
           {applications.map(application => <div className="access-application-block" key={application.key}><div className="access-application-row">
             <div><h4>{application.display_name}</h4><p>{application.description || application.key}</p>{application.enabled && application.role_display_name && <span className="access-role-badge">{application.role_display_name} · {application.permission_keys.length} quyền</span>}</div>
@@ -118,7 +119,25 @@ export function AccessManagement({ onChanged, revision, managePlatform, manageAp
             <div className="access-policy-heading"><strong>Quyền được cấp</strong><span>{application.permission_keys.length}/{application.permissions.length}</span></div>
             <div className="access-permission-grid">{application.permissions.map(permission=><label key={permission.code} title={permission.code}><input type="checkbox" checked={application.permission_keys.includes(permission.code)} disabled={!!applicationBusy || (application.key==='bookingreports'&&application.role_key==='admin')} onChange={event=>{const next=event.target.checked?[...application.permission_keys,permission.code]:application.permission_keys.filter(code=>code!==permission.code);void saveAppPolicy(application,{permission_keys:next});}}/><span>{permission.display_name}</span></label>)}</div>
 
-          </div>}{['workflows', 'itam', 'bookingreports'].includes(application.key) && <fieldset className="application-account-fieldset" disabled={!!applicationBusy}><ApplicationAccountLifecycle key={`${target.id}:${application.key}`} applicationKey={application.key} name={application.display_name} targetId={target.id} username={target.username} accessEnabled={application.enabled} revision={revision} roleNames={Object.fromEntries(application.roles.map(role=>[role.key,role.display_name]))} onChanged={onChanged} onBusy={value=>setApplicationBusy(value?application.key:undefined)}/></fieldset>}</div>)}
+          </div>}{['workflows', 'itam', 'bookingreports', 'hrm'].includes(application.key) && (
+            <fieldset className="application-account-fieldset" disabled={!!applicationBusy}>
+              <ApplicationAccountLifecycle
+                key={`${target.id}:${application.key}`}
+                applicationKey={application.key}
+                name={application.display_name}
+                targetId={target.id}
+                username={target.username}
+                accessEnabled={application.enabled}
+                revision={revision}
+                roleNames={Object.fromEntries(application.roles.map(role => [role.key, role.display_name]))}
+                permissionNames={application.key === 'hrm'
+                  ? Object.fromEntries(application.permissions.map(permission => [permission.code, permission.display_name]))
+                  : undefined}
+                onChanged={onChanged}
+                onBusy={value => setApplicationBusy(value ? application.key : undefined)}
+              />
+            </fieldset>
+          )}</div>)}
         </div>
         </div>}
       </>}

@@ -3,6 +3,9 @@ import { CheckCircle2, Eye, EyeOff, KeyRound, Plus, Search, UserRound, X } from 
 import { ManagedUser, ManagedUserCreate, ManagedUserUpdate, usersApi } from './api';
 import { requestWithTimeout } from '../../services/requestTimeout';
 import { sameFields } from '../../services/unchanged';
+import { CollectionLoading } from '../../components/CollectionLoading';
+import { DraftHrmEmployeeLink, HrmEmployeeLink } from './HrmEmployeeLink';
+import { hrmEmployeeApi, type EmployeeProfile } from './hrmEmployeeApi';
 
 const emptyCreate: ManagedUserCreate = {
   username: '', email: '', full_name: '', password: '', department: '', job_title: '',
@@ -21,28 +24,62 @@ export function UserManagement({ onChanged }: { onChanged: () => void }) {
   const [users, setUsers] = useState<ManagedUser[]>([]), [selected, setSelected] = useState<ManagedUser>();
   const [query, setQuery] = useState(''), [page, setPage] = useState(1), [total, setTotal] = useState(0);
   const [createOpen, setCreateOpen] = useState(false), [create, setCreate] = useState(emptyCreate);
+  const [draftProfile, setDraftProfile] = useState<EmployeeProfile | null>(null);
+  const [profileToReview, setProfileToReview] = useState<EmployeeProfile | null>(null);
   const [edit, setEdit] = useState<ManagedUserUpdate>();
   const [newPassword, setNewPassword] = useState('');
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [success, setSuccess] = useState('');
-  const load = (signal?: AbortSignal) => usersApi.list(query, page, signal).then(result => {
-    setUsers(result.items); setTotal(result.total);
-    if (selected) setSelected(result.items.find(item => item.id === selected.id));
-  });
+  const [listLoading, setListLoading] = useState(true), [listError, setListError] = useState(''), [retry, setRetry] = useState(0);
   useEffect(() => {
-    const controller = new AbortController(); load(controller.signal).catch(reason => {
-      if (!controller.signal.aborted) setError((reason as Error).message);
-    }); return () => controller.abort();
-  }, [query, page]);
+    const controller = new AbortController();
+    setListLoading(true);
+    setListError('');
+    usersApi.list(query, page, controller.signal).then(result => {
+      if (controller.signal.aborted) return;
+      setUsers(result.items);
+      setTotal(result.total);
+      setSelected(current => {
+        if (!current || current !== selected) return current;
+        return result.items.find(item => item.id === current.id) ?? current;
+      });
+    }).catch(reason => {
+      if (!controller.signal.aborted) setListError((reason as Error).message);
+    }).finally(() => { if (!controller.signal.aborted) setListLoading(false); });
+    return () => controller.abort();
+  }, [query, page, retry]);
   const choose = (user: ManagedUser) => {
     setSelected(user); setEdit(editableUser(user));
+    setDraftProfile(null);
+    setProfileToReview(null);
     setNewPassword(''); setShowNewPassword(false); setError(''); setSuccess(''); setCreateOpen(false);
   };
   const submitCreate = async (event: FormEvent) => {
     event.preventDefault(); if (busy) return; setBusy(true); setError(''); setSuccess('');
     try {
-      const created = await usersApi.create(create); setCreate(emptyCreate); setCreateOpen(false);
-      setPage(1); await load(); choose(created); setSuccess('Đã tạo tài khoản hệ thống.'); onChanged();
+      const created = await usersApi.create(create);
+      let message = 'Đã tạo tài khoản hệ thống.';
+      let linkError = '';
+      if (draftProfile) {
+        try {
+          const state = await hrmEmployeeApi.status(created.id);
+          if (state.current || state.pending) throw new Error('Hồ sơ HRM đã thay đổi. Hãy đối chiếu lại.');
+          const result = await hrmEmployeeApi.save(created.id, state, draftProfile);
+          message = result.has_hrm_account
+            ? 'Đã tạo tài khoản và gắn hồ sơ HRM.'
+            : 'Đã tạo tài khoản và lưu hồ sơ chờ gắn qua SSO.';
+        } catch (reason) {
+          linkError = 'Tài khoản đã được tạo. Kiểm tra lại hồ sơ HRM. ' + (reason as Error).message;
+        }
+      }
+      setCreate(emptyCreate);
+      setPage(1);
+      setRetry(value => value + 1);
+      choose(created);
+      setSuccess(message);
+      setError(linkError);
+      if (linkError) setProfileToReview(draftProfile);
+      onChanged();
     } catch (reason) { setError((reason as Error).message); } finally { setBusy(false); }
   };
   const submitEdit = async (event: FormEvent) => {
@@ -65,13 +102,35 @@ export function UserManagement({ onChanged }: { onChanged: () => void }) {
   </div>;
   return <div className="user-admin-grid">
     <section className="admin-card user-admin-list">
-      <div className="user-admin-toolbar"><label><Search size={15} /><input value={query} onChange={event => { setQuery(event.target.value); setPage(1); }} placeholder="Tìm tên, email, mã nhân viên" /></label><button className="btn btn-primary btn-sm" onClick={() => { setCreateOpen(true); setSelected(undefined); setEdit(undefined); setError(''); setSuccess(''); }}><Plus size={15} />Tạo tài khoản</button></div>
-      <p className="access-list-summary">{total} tài khoản</p>
-      <div className="user-admin-items">{users.map(user => <button type="button" key={user.id} className={selected?.id === user.id ? 'is-selected' : ''} onClick={() => choose(user)}><span className="access-avatar">{user.full_name.charAt(0).toUpperCase()}</span><span><strong>{user.full_name}</strong><small>@{user.username} · {user.email}</small></span><em className={user.is_active ? 'is-active' : ''}>{user.is_active ? 'Hoạt động' : 'Đã khóa'}</em></button>)}</div>
-      <div className="access-pagination"><button className="btn btn-outline btn-sm" disabled={page === 1} onClick={() => setPage(value => value - 1)}>Trước</button><span>Trang {page}</span><button className="btn btn-outline btn-sm" disabled={page * 20 >= total} onClick={() => setPage(value => value + 1)}>Sau</button></div>
+      <div className="user-admin-toolbar"><label><Search size={15} /><input aria-label="Tìm tài khoản" value={query} disabled={busy} onChange={event => { setQuery(event.target.value); setPage(1); }} placeholder="Tìm tên, email, mã nhân viên" /></label><button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => { setCreateOpen(true); setSelected(undefined); setEdit(undefined); setError(''); setSuccess(''); }}><Plus size={15} />Tạo tài khoản</button></div>
+      <div className="admin-list-status" role="status">{listLoading ? 'Đang tải…' : listError ? '' : `${total} tài khoản`}</div>
+      <div className="user-admin-items collection-viewport admin-list-viewport" role="region" aria-label="Danh sách tài khoản" tabIndex={0}>
+        {listError && <div className="alert-error" role="alert"><p>{listError}</p><button type="button" className="btn btn-outline btn-sm" onClick={() => setRetry(value => value + 1)}>Thử lại</button></div>}
+        {listLoading && <CollectionLoading label="Đang tải danh sách tài khoản…" />}
+        {!listLoading && !listError && !users.length && <p className="admin-list-message">Không tìm thấy tài khoản phù hợp.</p>}
+        {!listLoading && !listError && users.map(user => <button type="button" key={user.id} disabled={busy} aria-pressed={selected?.id === user.id} className={selected?.id === user.id ? 'is-selected' : ''} onClick={() => choose(user)}><span className="access-avatar">{user.full_name.charAt(0).toUpperCase()}</span><span><strong>{user.full_name}</strong><small>@{user.username} · {user.email}</small></span><em className={user.is_active ? 'is-active' : ''}>{user.is_active ? 'Hoạt động' : 'Đã khóa'}</em></button>)}
+      </div>
+      <div className="access-pagination"><button className="btn btn-outline btn-sm" disabled={busy || listLoading || page === 1} onClick={() => setPage(value => value - 1)}>Trước</button><span>Trang {page}</span><button className="btn btn-outline btn-sm" disabled={busy || listLoading || !!listError || page * 20 >= total} onClick={() => setPage(value => value + 1)}>Sau</button></div>
     </section>
     <section className="admin-card user-admin-editor">
-      {createOpen ? <form onSubmit={submitCreate}><div className="user-editor-title"><div><h2>Tạo tài khoản</h2><p>Tài khoản dùng chung cho Platform và các ứng dụng được cấp quyền.</p></div><button type="button" className="icon-btn" onClick={() => setCreateOpen(false)} aria-label="Đóng"><X size={18} /></button></div>{feedback}<UserFields mode="create" value={create} onChange={setCreate} /><button className="btn btn-primary" disabled={busy}>{busy ? 'Đang tạo…' : 'Tạo tài khoản'}</button></form> : selected && edit ? <form onSubmit={submitEdit}><div className="user-editor-title"><div><h2>{selected.full_name}</h2><p>@{selected.username} · {selected.identity_subject ? 'Đã kích hoạt' : 'Chưa kích hoạt'}</p></div></div>{feedback}<UserFields key={[selected.id, selected.position_id, selected.work_location_id, selected.department, selected.job_title].join(':')} mode="edit" username={selected.username} value={edit} onChange={setEdit} /><button className="btn btn-primary" disabled={busy}>{busy ? 'Đang lưu…' : 'Lưu thay đổi'}</button><div className="user-password-reset"><div><KeyRound size={18} /><div><strong>Đặt lại mật khẩu</strong><p>Mật khẩu có hiệu lực ngay</p></div></div><div><div className="user-password-input"><input type={showNewPassword ? 'text' : 'password'} minLength={8} maxLength={128} value={newPassword} onChange={event => setNewPassword(event.target.value)} placeholder="Tối thiểu 8 ký tự" /><button type="button" onClick={() => setShowNewPassword(value => !value)} aria-label={showNewPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'} title={showNewPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}>{showNewPassword ? <EyeOff size={17} /> : <Eye size={17} />}</button></div><button type="button" className="btn btn-outline btn-sm" disabled={busy || newPassword.length < 8} onClick={resetPassword}>Đặt mật khẩu</button></div></div></form> : <div className="admin-empty"><UserRound size={34} /><p>Chọn một tài khoản để chỉnh sửa hoặc tạo tài khoản mới.</p></div>}
+      {createOpen ? <form onSubmit={submitCreate}>
+        <div className="user-editor-title"><div><h2>Tạo tài khoản</h2><p>Tài khoản dùng chung cho Platform và các ứng dụng được cấp quyền.</p></div><button type="button" className="icon-btn" disabled={busy} onClick={() => { setCreateOpen(false); setDraftProfile(null); }} aria-label="Đóng"><X size={18} /></button></div>
+        {feedback}
+        <fieldset disabled={busy} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
+          <UserFields mode="create" value={create} onChange={setCreate} />
+          <DraftHrmEmployeeLink account={create} profile={draftProfile} onPick={setDraftProfile} disabled={busy} />
+        </fieldset>
+        <button className="btn btn-primary" disabled={busy}>{busy ? 'Đang tạo…' : draftProfile ? 'Tạo tài khoản và xác nhận hồ sơ' : 'Tạo tài khoản'}</button>
+      </form> : selected && edit ? <>
+        <form onSubmit={submitEdit}>
+          <div className="user-editor-title"><div><h2>{selected.full_name}</h2><p>@{selected.username} · {selected.identity_subject ? 'Đã kích hoạt' : 'Chưa kích hoạt'}</p></div></div>
+          {feedback}
+          <UserFields key={[selected.id, selected.position_id, selected.work_location_id, selected.department, selected.job_title].join(':')} mode="edit" username={selected.username} value={edit} onChange={setEdit} />
+          <button className="btn btn-primary" disabled={busy}>{busy ? 'Đang lưu…' : 'Lưu thay đổi'}</button>
+          <div className="user-password-reset"><div><KeyRound size={18} /><div><strong>Đặt lại mật khẩu</strong><p>Mật khẩu có hiệu lực ngay</p></div></div><div><div className="user-password-input"><input type={showNewPassword ? 'text' : 'password'} minLength={8} maxLength={128} value={newPassword} onChange={event => setNewPassword(event.target.value)} placeholder="Tối thiểu 8 ký tự" /><button type="button" onClick={() => setShowNewPassword(value => !value)} aria-label={showNewPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'} title={showNewPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}>{showNewPassword ? <EyeOff size={17} /> : <Eye size={17} />}</button></div><button type="button" className="btn btn-outline btn-sm" disabled={busy || newPassword.length < 8} onClick={resetPassword}>Đặt mật khẩu</button></div></div>
+        </form>
+        <HrmEmployeeLink key={selected.id} userId={selected.id} initialProfile={profileToReview} />
+      </> : <div className="admin-empty"><UserRound size={34} /><p>Chọn một tài khoản để chỉnh sửa hoặc tạo tài khoản mới.</p></div>}
     </section>
   </div>;
 }

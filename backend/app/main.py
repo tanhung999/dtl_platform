@@ -16,6 +16,8 @@ from app.modules.calendar_sharing.router import router as sharing_router
 from app.modules.auth.router import router as auth_router
 from app.modules.auth.oidc import router as oidc_auth_router
 from app.modules.sso.router import router as sso_router
+from app.modules.system_log.router import router as system_log_router, integration_router as session_events_router
+from app.modules.system_log.client import AuditClientMiddleware
 from app.modules.notes.router import router as notes_router
 from app.modules.notes.collection import router as notes_collection_router
 from app.modules.tasks.collection import router as task_collection_router
@@ -37,6 +39,7 @@ from app.modules.applications.account_linking import router as account_linking_r
 from app.modules.applications.policy_linking import router as policy_linking_router
 from app.modules.applications.provisioning import router as provisioning_router
 from app.modules.users.router import router as user_admin_router
+from app.modules.users.employee_linking import router as employee_linking_router
 from app.modules.organization.router import router as organization_router
 from app.modules.notifications.scheduling import sync_task_jobs
 from app.modules.maintenance.cleanup import run_cleanup_worker
@@ -155,6 +158,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 app.middleware('http')(protect_cookie_writes)
+app.add_middleware(AuditClientMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"] if settings.DEBUG else settings.CORS_ORIGINS,
@@ -187,6 +191,8 @@ app.include_router(notifications_router)
 app.include_router(notification_integrations_router)
 app.include_router(notification_access_router)
 app.include_router(sso_router)
+app.include_router(system_log_router)
+app.include_router(session_events_router)
 app.include_router(applications_router)
 app.include_router(applications_admin_router)
 app.include_router(account_linking_router)
@@ -194,6 +200,7 @@ app.include_router(policy_linking_router)
 app.include_router(provisioning_router)
 app.include_router(application_integrations_router)
 app.include_router(user_admin_router)
+app.include_router(employee_linking_router)
 app.include_router(organization_router)
 app.include_router(calendar_collection_router)
 app.include_router(calendar_reminders_router)

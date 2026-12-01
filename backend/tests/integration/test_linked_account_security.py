@@ -5,6 +5,7 @@ from uuid import uuid4
 from sqlalchemy import delete, select
 from app.db.models import User, utcnow
 from app.db.applications import (
+    Application,
     ApplicationPolicyOwnership,
     ApplicationSecurityEvent,
     UserApplicationAccess,
@@ -14,6 +15,33 @@ from tests.integration.test_policy_handover import PolicyHandoverTests
 
 
 class LinkedAccountSecurityTests(PolicyHandoverTests):
+    async def test_security_revocation_queues_and_delivers_the_confirmed_hrm_link(self):
+        link_operation = str(uuid4())
+        hrm_user = str(uuid4())
+        async with self.sessions() as db:
+            db.add(Application(key="hrm", display_name="HRM", launch_url="http://localhost", permission_prefix="hrm"))
+            await db.flush()
+            db.add(ApplicationPolicyOwnership(
+                user_id="bob", application_key="hrm", external_user_id=hrm_user,
+                operation_id=link_operation, role_keys=[], imported_snapshot={},
+            ))
+            user = await db.get(User, "bob")
+            await security_events.enqueue_revocation(db, user)
+            await db.commit()
+            identifier = await db.scalar(select(ApplicationSecurityEvent.id).where(
+                ApplicationSecurityEvent.application_key == "hrm",
+            ))
+        self.assertIsNotNone(identifier)
+        with (
+            patch.object(security_events, "async_session_maker", self.sessions),
+            patch("app.modules.applications.policy_linking.remote", new=AsyncMock()) as remote,
+        ):
+            await security_events.deliver(identifier)
+            remote.assert_awaited_once_with("hrm", "POST", "/revoke-sessions", body={
+                "identity_subject": self.subject, "external_user_id": hrm_user,
+                "link_operation_id": link_operation, "session_version": 1,
+            })
+
     async def test_linking_without_enabled_access_keeps_access_disabled(self):
         for app in ("workflows", "itam", "bookingreports"):
             async with self.sessions() as db:

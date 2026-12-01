@@ -33,6 +33,8 @@
 .task-personal-reminder p,.task-personal-reminder-hint { font-size:13px;line-height:1.6;color:var(--text-muted); }
 [data-color-mode="dark"] { --tracking-bg:rgba(244,63,94,.16);--tracking-border:rgba(251,113,133,.32);--tracking-text:#fb7185; }
 .tasks-widget { min-width: 0; }
+.tasks-results { --loading-height: 66px; }
+.task-overdue-slot { display: flex; min-height: 32px; }
 .priority-tag { display: inline-flex; align-items: center; gap: 4px; padding: .1rem .4rem; border-radius: 4px; font-weight: 700; font-size: .65rem; background: var(--priority-bg); color: var(--priority-fg); }
 .tasks-widget .task-item.completed .priority-tag { --priority-bg: #e2e8f0; --priority-fg: #334155; opacity: .85; }
 [data-color-mode="dark"] .tasks-widget .task-item.completed .priority-tag, .dark .tasks-widget .task-item.completed .priority-tag { --priority-bg: #253247; --priority-fg: #e2e8f0; }

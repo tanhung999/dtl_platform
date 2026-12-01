@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CalendarDays, CheckSquare, StickyNote } from 'lucide-react';
+import { CollectionLoading } from '../../components/CollectionLoading';
 import { request } from '../../services/api';
 import { User } from '../../types';
 import { AppLauncherWidget } from '../apps/AppLauncherWidget';
@@ -39,6 +40,8 @@ function meta(kind: Kind, hit: Hit) {
 }
 export function SearchPage({ query, user }: { query: string; user: User }) {
   const [kind, setKind] = useState<Kind | 'all'>('all'), [offset, setOffset] = useState(0);
+  const results = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { results.current?.scrollTo(0, 0); }, [query, kind, offset]);
   const [data, setData] = useState<Results>(), [loading, setLoading] = useState(false), [error, setError] = useState('');
   const [revision, setRevision] = useState(0), [openError, setOpenError] = useState(''), [openingId, setOpeningId] = useState('');
   const [noteId, setNoteId] = useState<string>(), [event, setEvent] = useState<CalendarEvent>();
@@ -86,29 +89,35 @@ export function SearchPage({ query, user }: { query: string; user: User }) {
     finally { if (!controller.signal.aborted) setOpeningId(''); }
   };
   const changedCalendar = () => window.dispatchEvent(new CustomEvent(WORKSPACE_CHANGED, { detail: ['calendar', 'notifications'] }));
+  const validQuery = query.trim().length >= 2;
   const total = data && kinds.reduce((sum, key) => sum + data.groups[key].total, 0);
   return <section className="workspace-section-page workspace-search-page" aria-label="Kết quả tìm kiếm">
     <h1>Tìm kiếm</h1>
     <div className="search-filters" aria-label="Loại kết quả">{(['all', ...kinds] as const).map(value => <button type="button" key={value} aria-pressed={kind === value} onClick={() => filter(value)}>{labels[value]}</button>)}</div>
-    {query.trim().length < 2 ? <p role="status">Nhập ít nhất 2 ký tự để tìm kiếm.</p> : loading ? <p className="collection-loading-status" role="status">Đang tìm kiếm…</p> : error ? <p role="alert" className="alert-error">{error} <button type="button" className="btn btn-outline btn-sm" onClick={() => setRevision(value => value + 1)}>Thử lại</button></p> : data && total === 0 ? <p role="status">Không tìm thấy kết quả phù hợp.</p> : null}
-    {openError && <p role="alert" className="alert-error">{openError}</p>}
-    {data && <div aria-busy={loading}>{kinds.filter(type => kind === 'all' || kind === type).map(type => {
-      const group = data.groups[type];
-      if (!group.total) return null;
-      return <section className="search-result-group" key={type} aria-label={labels[type]}>
-        <h2>{labels[type]} <span>({group.total})</span></h2>
-        {type === 'apps' ? <AppLauncherWidget results={group.items.flatMap(hit => hit.application ? [hit.application] : [])} /> : <div className="search-result-list">{group.items.map(hit => {
-          const Icon = icons[type];
-          const owner = hit.owner_id && hit.owner_id !== user.id ? `${hit.shared_only ? 'Lịch được chia sẻ' : 'Người tạo'}: ${hit.owner_name ?? ''}` : '';
-          const details = [meta(type, hit), owner, hit.shared_only ? 'Chỉ xem' : ''].filter(Boolean).join(' · ');
-          return <button type="button" className="search-result" key={hit.id} disabled={!!openingId} onClick={() => { void open(type, hit); }}>
-            <Icon size={20} aria-hidden="true" /><span><strong>{hit.title || 'Ghi chú không có tiêu đề'}</strong>{hit.preview && <span className="search-preview">{hit.preview}</span>}<span className="search-meta">{details}</span></span>
-          </button>;
-        })}</div>}
-        {kind === 'all' && group.total > group.items.length && <button type="button" className="workspace-text-link" onClick={() => filter(type)}>Xem tất cả {labels[type].toLowerCase()} ({group.total})</button>}
-        {kind !== 'all' && group.total > data.limit && <div className="search-pagination"><button type="button" className="btn btn-outline btn-sm" disabled={!offset} onClick={() => paginate(Math.max(0, offset - data.limit))}>Trang trước</button><span>{group.items.length ? offset + 1 : 0}–{offset + group.items.length} / {group.total}</span><button type="button" className="btn btn-outline btn-sm" disabled={offset + data.limit >= group.total} onClick={() => paginate(offset + data.limit)}>Trang sau</button></div>}
-      </section>;
-    })}</div>}
+    <div ref={results} className="collection-viewport search-results" role="region" aria-label="Danh sách kết quả" tabIndex={0}>
+      {!validQuery ? <p role="status">Nhập ít nhất 2 ký tự để tìm kiếm.</p>
+        : loading ? <CollectionLoading label="Đang tìm kiếm…" />
+        : error ? <p role="alert" className="alert-error">{error} <button type="button" className="btn btn-outline btn-sm" onClick={() => setRevision(value => value + 1)}>Thử lại</button></p>
+        : data && total === 0 && <p role="status">Không tìm thấy kết quả phù hợp.</p>}
+      {openError && <p role="alert" className="alert-error">{openError}</p>}
+      {validQuery && !loading && !error && data && kinds.filter(type => kind === 'all' || kind === type).map(type => {
+        const group = data.groups[type];
+        if (!group.total) return null;
+        return <section className="search-result-group" key={type} aria-label={labels[type]}>
+          <h2>{labels[type]} <span>({group.total})</span></h2>
+          {type === 'apps' ? <AppLauncherWidget userId={user.id} results={group.items.flatMap(hit => hit.application ? [hit.application] : [])} /> : <div className="search-result-list">{group.items.map(hit => {
+            const Icon = icons[type];
+            const owner = hit.owner_id && hit.owner_id !== user.id ? `${hit.shared_only ? 'Lịch được chia sẻ' : 'Người tạo'}: ${hit.owner_name ?? ''}` : '';
+            const details = [meta(type, hit), owner, hit.shared_only ? 'Chỉ xem' : ''].filter(Boolean).join(' · ');
+            return <button type="button" className="search-result" key={hit.id} disabled={!!openingId} onClick={() => { void open(type, hit); }}>
+              <Icon size={20} aria-hidden="true" /><span><strong>{hit.title || 'Ghi chú không có tiêu đề'}</strong>{hit.preview && <span className="search-preview">{hit.preview}</span>}<span className="search-meta">{details}</span></span>
+            </button>;
+          })}</div>}
+          {kind === 'all' && group.total > group.items.length && <button type="button" className="workspace-text-link" onClick={() => filter(type)}>Xem tất cả {labels[type].toLowerCase()} ({group.total})</button>}
+          {kind !== 'all' && group.total > data.limit && <div className="search-pagination"><button type="button" className="btn btn-outline btn-sm" disabled={!offset} onClick={() => paginate(Math.max(0, offset - data.limit))}>Trang trước</button><span>{group.items.length ? offset + 1 : 0}–{offset + group.items.length} / {group.total}</span><button type="button" className="btn btn-outline btn-sm" disabled={offset + data.limit >= group.total} onClick={() => paginate(offset + data.limit)}>Trang sau</button></div>}
+        </section>;
+      })}
+    </div>
     {shared && <SharedItemDialog selected={shared.item} item={sharedDetail.item} error={sharedDetail.error}
       pending={sharedDetail.pending} verifying={sharedDetail.pending} onClose={() => setShared(undefined)} onRetry={() => setRevision(value => value + 1)} />}
     {noteId && <CalendarNoteModal key={noteId} noteId={noteId} onClose={() => setNoteId(undefined)} />}

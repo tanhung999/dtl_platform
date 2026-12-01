@@ -4,9 +4,9 @@ import { displayDateInput, parseDateInput, vietnamDate } from './dateInputUtils'
 import './DatePicker.css';
 import { usePickerPopover } from './usePickerPopover';
 
-interface Props { value: string; onChange: (value: string) => void; label: string; disabled?: boolean; required?: boolean; min?: string; align?: 'start' | 'end'; clearLabel?: string; validationMessage?: string; }
+interface Props { value: string; onChange: (value: string) => void; label: string; name?: string; disabled?: boolean; required?: boolean; min?: string; align?: 'start' | 'end'; clearLabel?: string; validationMessage?: string; }
 
-export function DatePicker({ value, onChange, label, disabled = false, required = false, min, align = 'start', clearLabel = 'Xóa ngày', validationMessage = '' }: Props) {
+export function DatePicker({ value, onChange, label, name, disabled = false, required = false, min, align = 'start', clearLabel = 'Xóa ngày', validationMessage = '' }: Props) {
   const [text, setText] = useState(() => displayDateInput(value));
   const [open, setOpen] = useState(false);
   const [month, setMonth] = useState(() => (value || vietnamDate()).slice(0, 7));
@@ -41,7 +41,7 @@ export function DatePicker({ value, onChange, label, disabled = false, required 
   return <div className="app-date-picker" ref={root} onKeyDown={event => {
     if (event.key === 'Escape' && open) { event.preventDefault(); event.stopPropagation(); setOpen(false); trigger.current?.focus(); }
   }}>
-    <div className="app-date-input" onClick={() => { if (!disabled && !open) { setMonth((value || vietnamDate()).slice(0, 7)); setOpen(true); } }}><input ref={input} type="text" inputMode="numeric" placeholder="dd/mm/yyyy" aria-label={label} aria-expanded={open} aria-controls={panelId} required={required} disabled={disabled} value={text} maxLength={10} autoComplete="off" onKeyDown={event => { if (event.key === 'ArrowDown' && !disabled) { event.preventDefault(); setMonth((value || vietnamDate()).slice(0, 7)); setOpen(true); } }} onChange={event => {
+    <div className="app-date-input" onClick={() => { if (!disabled && !open) { setMonth((value || vietnamDate()).slice(0, 7)); setOpen(true); } }}><input ref={input} name={name} type="text" inputMode="numeric" placeholder="dd/mm/yyyy" aria-label={label} aria-expanded={open} aria-controls={panelId} required={required} disabled={disabled} value={text} maxLength={10} autoComplete="off" onKeyDown={event => { if (event.key === 'ArrowDown' && !disabled) { event.preventDefault(); setMonth((value || vietnamDate()).slice(0, 7)); setOpen(true); } }} onChange={event => {
       const raw = event.target.value; setText(raw);
       const parsed = parseDateInput(raw);
       event.target.setCustomValidity(validate(raw));

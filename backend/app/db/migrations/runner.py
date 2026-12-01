@@ -12,6 +12,7 @@ from app.db import applications  # noqa: F401 - register model tables before mig
 from app.db import task_history  # noqa: F401 - register model tables before migrations
 from app.db import workspace_versions
 from app.db import schedule_changes
+from app.db import system_log  # noqa: F401 - register user activity before create_all
 from .sharing_reliability import migrate_sharing_reliability
 from .calendar_sharing import migrate_calendar_privacy, migrate_access_catalog
 from .notifications import migrate_notifications
@@ -22,6 +23,7 @@ from .note_scheduling import migrate_note_scheduling
 from .note_reliability import migrate_note_reliability
 from .collection_scaling import migrate_collection_scaling
 from .collection_reliability import migrate_collection_reliability
+from .system_log_client import migrate_system_log_client
 
 TABLES = ('tasks', 'calendar_events')
 
@@ -66,6 +68,8 @@ async def upgrade(conn):
     await conn.execute(text("INSERT INTO schema_migrations (version) VALUES ('calendar_001_recurrence') ON CONFLICT (version) DO NOTHING"))
     await conn.execute(text("INSERT INTO schema_migrations (version) VALUES ('calendar_003_occurrence_exceptions') ON CONFLICT (version) DO NOTHING"))
     await conn.execute(text("INSERT INTO schema_migrations (version) VALUES ('calendar_004_scoped_recurrence') ON CONFLICT (version) DO NOTHING"))
+    await conn.execute(text("INSERT INTO schema_migrations (version) VALUES ('system_log_001_user_activity_events') ON CONFLICT (version) DO NOTHING"))
+    await migrate_system_log_client(conn)
     version = 'task_calendar_001_native_deadlines'
     applied = await conn.scalar(text('SELECT version FROM schema_migrations WHERE version=:version'), {'version': version})
     if not applied:

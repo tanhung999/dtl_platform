@@ -31,12 +31,16 @@ CurrentUser = Annotated[User, Depends(get_current_user)]
 def integration(application):
     if application == 'workflows':
         return configuration(), settings.WORKFLOWS_ACCOUNT_LINKING_SECRET
-    prefix = {'itam': 'ASSETS', 'bookingreports': 'BOOKINGREPORTS'}.get(application)
-    if not prefix:
-        raise HTTPException(404, 'Ứng dụng không hỗ trợ liên kết tài khoản.')
+    if application == 'hrm':
+        base = settings.HRM_ACCOUNT_LINKING_URL.rstrip('/')
+        secret = settings.INTEGRATION_HRM_SECRET
+    else:
+        prefix = {'itam': 'ASSETS', 'bookingreports': 'BOOKINGREPORTS'}.get(application)
+        if not prefix:
+            raise HTTPException(404, 'Ứng dụng không hỗ trợ liên kết tài khoản.')
+        base = getattr(settings, prefix + '_ACCOUNT_LINKING_URL').rstrip('/')
+        secret = getattr(settings, prefix + '_ACCOUNT_LINKING_SECRET')
     from urllib.parse import urlsplit
-    base = getattr(settings, prefix + '_ACCOUNT_LINKING_URL').rstrip('/')
-    secret = getattr(settings, prefix + '_ACCOUNT_LINKING_SECRET')
     try:
         url = urlsplit(base)
         url.port
@@ -94,6 +98,7 @@ class ConfirmInput(BaseModel):
     expected_revision: str = Field(min_length=64, max_length=64, pattern='^[0-9a-f]+$')
     expected_platform_subject: str = Field(min_length=1, max_length=255)
     expected_grant_updated_at: str = Field(min_length=1, max_length=64)
+    expected_policy_version: int | None = Field(default=None, ge=0)
 
 
 @router.get('/{application_key}/users/{target_id}/policy-link/candidates')
@@ -105,10 +110,13 @@ async def candidates(application_key: str, target_id: str, user: CurrentUser, db
         'subject': target.identity_subject, 'platform_user_id': target.id, 'q': q, 'offset': offset})
     if not isinstance(result.get('items'), list):
         raise HTTPException(502, 'Danh sách tài khoản chưa hợp lệ.')
+    if application_key == 'hrm':
+        from .hrm_policy import policy_snapshot
+        result['current_policy'] = await policy_snapshot(db, target.id)
     return {**result, 'platform_subject': target.identity_subject, 'grant_updated_at': grant.updated_at.isoformat()}
 
 
-async def import_snapshot(db, grant, snapshot, target, application_key, operation):
+async def import_snapshot(db, grant, snapshot, target, application_key, operation, *, actor=None):
     """Validate all rights before touching the central grant. Never update shared role definitions."""
     try:
         roles = snapshot['role_keys']; codes = snapshot['permission_keys']; projects = snapshot['project_names']
@@ -130,10 +138,20 @@ async def import_snapshot(db, grant, snapshot, target, application_key, operatio
     ownership.external_user_id = str(snapshot['account']['id'])
     ownership.role_keys = sorted(set(roles))
     ownership.imported_snapshot = snapshot
-    grant.role_id = known_roles[roles[0]].id if roles else None
-    # Pin both allowed and denied rights, including differences in role catalogs.
-    grant.permission_overrides = {code: code in codes for code in known_permissions}
-    grant.project_names = sorted(set(projects))
+    if application_key == 'hrm':
+        # New accounts and existing SSO accounts already receive their policy from Platform.
+        if actor is not None and not snapshot['account'].get('identity_subject'):
+            from .hrm_policy import apply_policy, policy_snapshot
+            current = await policy_snapshot(db, target.id)
+            await apply_policy(
+                db, target, actor, current['policy_version'], roles, codes,
+                origin='account_link', request_id=operation,
+            )
+    else:
+        grant.role_id = known_roles[roles[0]].id if roles else None
+        # Pin both allowed and denied rights, including differences in role catalogs.
+        grant.permission_overrides = {code: code in codes for code in known_permissions}
+        grant.project_names = sorted(set(projects))
     grant.updated_at = utcnow()
     from app.db.applications import ApplicationProvisioningPolicy
     creation = await db.get(ApplicationProvisioningPolicy, (target.id, application_key), with_for_update=True)
@@ -165,6 +183,13 @@ async def confirm(application_key: str, target_id: str, payload: ConfirmInput, u
         return {'linked': True, 'changed': False}
     if target.identity_subject != payload.expected_platform_subject or grant.updated_at.isoformat() != payload.expected_grant_updated_at:
         raise HTTPException(409, 'Định danh hoặc quyền trên Platform vừa thay đổi. Hãy tải lại trước khi liên kết.')
+    if application_key == 'hrm':
+        from .hrm_policy import policy_snapshot
+        if ownership:
+            raise HTTPException(409, 'Tài khoản đã được liên kết với HRM.')
+        current = await policy_snapshot(db, target.id)
+        if payload.expected_policy_version != current['policy_version']:
+            raise HTTPException(409, 'Quyền HRM vừa thay đổi. Hãy tải lại trước khi liên kết.')
     result = await remote(application_key, 'POST', '/policy-import', body={
         'operation_id': str(payload.operation_id), 'external_user_id': payload.external_user_id,
         'expected_revision': payload.expected_revision, 'identity_subject': target.identity_subject,
@@ -174,7 +199,7 @@ async def confirm(application_key: str, target_id: str, payload: ConfirmInput, u
             or str(snapshot.get('account', {}).get('id')) != payload.external_user_id
             or result.get('identity_subject') != target.identity_subject or snapshot.get('revision') != payload.expected_revision):
         raise HTTPException(502, 'Chưa xác nhận đúng tài khoản liên kết. Hãy thử lại cùng thao tác.')
-    await import_snapshot(db, grant, snapshot, target, application_key, str(payload.operation_id))
+    await import_snapshot(db, grant, snapshot, target, application_key, str(payload.operation_id), actor=user)
     record(db, user, target, 'application_policy_imported', {'application': application_key,
         'operation_id': str(payload.operation_id), 'external_user_id': payload.external_user_id,
         'role_keys': snapshot['role_keys'], 'permission_keys': snapshot['permission_keys'], 'project_names': snapshot['project_names']})

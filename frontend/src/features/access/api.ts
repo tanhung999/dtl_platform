@@ -6,8 +6,9 @@ export interface AssignmentScope { mode: 'current_department' | 'selected_depart
 export interface PlatformPolicy { permissions: string[]; access_version: number; can_assign_tasks: boolean; assignment_scope: AssignmentScope; follower_department_ids: string[]; home_department_id: string | null; departments: { id: string; name: string; is_active: boolean }[] }
 export interface Account { id: string; full_name: string; username: string; can_share: boolean; access_version: number; is_active: boolean; department?: string }
 export interface AccountPage { items: Account[]; total: number; page: number; has_more: boolean }
-export interface AuditEntry { id: string; actor_name: string; actor_username: string; subject_name: string; subject_username: string; subject_id: string; action: string; changes: { before?: unknown; after?: unknown }; created_at: string }
-export interface AuditPage { items: AuditEntry[]; next_cursor: string | null }
+export interface AuditEntry { id: string; actor_name: string; actor_username: string; subject_name: string; subject_username: string; subject_id: string; action: string; changes: { before?: unknown; after?: unknown }; created_at: string; client_ip?: string | null; user_agent?: string | null }
+export interface AuditLabels { roles: Record<string, string>; permissions: Record<string, string> }
+export interface AuditPage { items: AuditEntry[]; next_cursor: string | null; labels?: Record<string, AuditLabels> }
 const read=<T,>(url:string,signal?:AbortSignal)=>requestWithTimeout<T>(url,{signal,cache:'no-store'});
 export const accessApi = {
   platformPolicy:(id:string,signal?:AbortSignal)=>read<PlatformPolicy>(`/api/access/users/${id}/platform-permissions`,signal),
