@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Search } from 'lucide-react';
 import { Account, AccountPage, accessApi } from '../api';
 import { CollectionLoading } from '../../../components/CollectionLoading';
+import { AdminAccountRow, AdminAccountSearch } from '../../admin/AdminAccountList';
 
 export function AccessAccountList({ selectedId, onSelect, disabled, revision }: {
   selectedId?:string; onSelect:(account:Account)=>void; disabled:boolean; revision:number;
@@ -17,18 +17,16 @@ export function AccessAccountList({ selectedId, onSelect, disabled, revision }: 
   },[key,revision,retry]);
   const data=saved?.key===key?saved.page:undefined;
   const shortQuery = q.trim().length === 1;
-  return <section className="admin-card access-account-card" aria-labelledby="access-account-heading"><h2 id="access-account-heading">Tài khoản</h2>
-    <label className="calendar-field"><span><Search size={14}/> Tìm tài khoản</span><input className="form-input" disabled={disabled} maxLength={100} value={q} onChange={e=>{setQ(e.target.value);setPage(1);}} placeholder="Nhập ít nhất 2 ký tự tên hoặc tài khoản"/></label>
-
-    <div className="admin-list-status" role="status">{!shortQuery && (data ? `${data.total} tài khoản` : pending ? 'Đang tải…' : '')}</div>
-    <div className="sharing-account-results access-account-list collection-viewport admin-list-viewport" role="region" aria-label="Danh sách tài khoản phân quyền" tabIndex={0}>
+  return <section className="admin-card access-account-card" aria-label="Chọn tài khoản để phân quyền">
+    <AdminAccountSearch value={q} disabled={disabled} onChange={value => { setQ(value); setPage(1); }} />
+    <div className="admin-account-list-bar">
+      <span role="status">{!shortQuery && (data ? `${data.total} tài khoản` : pending ? 'Đang tải…' : '')}</span>
+    </div>
+    <div className="access-account-list admin-account-items collection-viewport admin-list-viewport" role="region" aria-label="Danh sách tài khoản phân quyền" tabIndex={0}>
       {shortQuery ? <p className="admin-list-message">Nhập ít nhất 2 ký tự để tìm kiếm.</p> : <>
         {error && <div role="alert" className="alert-error"><p>{error}</p><button type="button" className="btn btn-outline btn-sm" onClick={() => setRetry(value => value + 1)}>Thử lại</button></div>}
         {pending && !data && <CollectionLoading label="Đang tải danh sách tài khoản…" />}
-        {data?.items.map(account => <button type="button" key={account.id} disabled={disabled || pending} aria-pressed={selectedId === account.id} className={selectedId === account.id ? 'is-selected' : ''} onClick={() => onSelect(account)}>
-          <span className="access-account-identity"><strong>{account.full_name}</strong><small>@{account.username}</small></span>
-          <span className={`access-status ${account.is_active ? 'is-enabled' : ''}`}>{account.is_active ? 'Hoạt động' : 'Đã khóa'}</span>
-        </button>)}
+        {data?.items.map(account => <AdminAccountRow key={account.id} account={account} selected={selectedId === account.id} disabled={disabled || pending} onSelect={() => onSelect(account)} />)}
         {data && !data.items.length && <p className="admin-list-message">Không tìm thấy tài khoản phù hợp.</p>}
       </>}
     </div>

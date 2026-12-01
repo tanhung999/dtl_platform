@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { ShieldCheck, CheckCircle2, ChevronDown, ChevronUp, History, LayoutGrid, UserRound } from 'lucide-react';
+import { ShieldCheck, CheckCircle2, ChevronDown, LayoutGrid, UserRound } from 'lucide-react';
 import { accessApi, Account } from './api';
 import { AccessAccountList } from './components/AccessAccountList';
-import { AccessHistory } from './components/AccessHistory';
 import { CollectionLoading } from '../../components/CollectionLoading';
 import { appsApi, UserApplicationAccess } from '../apps/api';
 import { ApplicationAccountLifecycle } from './components/ApplicationAccountLifecycle';
@@ -20,7 +19,6 @@ export function AccessManagement({ onChanged, revision, managePlatform, manageAp
   const [applicationLoading, setApplicationLoading] = useState(false);
   const [applicationBusy, setApplicationBusy] = useState<string>();
   const [configuredApp, setConfiguredApp] = useState<string>();
-  const [historyOpen, setHistoryOpen] = useState(false);
   const targetRef=useRef(target);targetRef.current=target;
   useEffect(()=>{
     if(!target?.id)return;const controller=new AbortController();
@@ -77,7 +75,7 @@ export function AccessManagement({ onChanged, revision, managePlatform, manageAp
     } catch (reason) { setError((reason as Error).message); }
     finally { setApplicationBusy(undefined); }
   };
-  return <><div className="access-management">
+  return <div className="access-management">
     <AccessAccountList selectedId={target?.id} onSelect={choose} disabled={busy || !!applicationBusy} revision={revision} />
     <section className="admin-card access-permissions-card" aria-labelledby="access-permissions-heading">
       <h2 id="access-permissions-heading">Quyền của tài khoản</h2>
@@ -144,7 +142,5 @@ export function AccessManagement({ onChanged, revision, managePlatform, manageAp
       {success && <p className="access-success" role="status"><CheckCircle2 size={17} />{success}</p>}
       {error && <p className="alert-error" role="alert">{error}</p>}
     </section>
-  </div>
-    {managePlatform && <><div className="access-history-toggle-row"><button type="button" className="btn btn-outline access-history-toggle" aria-expanded={historyOpen} aria-controls="access-history-panel" onClick={()=>setHistoryOpen(value=>!value)}><History size={16}/>{historyOpen?'Ẩn lịch sử thay đổi':'Xem lịch sử thay đổi'}{historyOpen?<ChevronUp size={15}/>:<ChevronDown size={15}/>}</button></div>
-    {historyOpen&&<AccessHistory id="access-history-panel" targetId={target?.id} revision={revision}/>}</>}</>;
+  </div>;
 }

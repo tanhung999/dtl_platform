@@ -27,9 +27,10 @@ def account_query():
         func.coalesce(AccessAccountVersion.version, 0).label('access_version')).outerjoin(AccessAccountVersion, AccessAccountVersion.user_id == User.id)
 
 
-def search_condition(value):
+def search_condition(value, *additional_fields):
     term = '%' + value.strip().replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
-    return or_(User.full_name.ilike(term, escape='\\'), User.username.ilike(term, escape='\\'))
+    fields = (User.full_name, User.username, *additional_fields)
+    return or_(*(field.ilike(term, escape='\\') for field in fields))
 
 
 @router.get('/me')
@@ -58,7 +59,7 @@ async def accounts(user: UserArg, db: DbArg, q: str = Query('', max_length=100),
     conditions = []
     if q.strip():
         if len(q.strip()) < 2: raise HTTPException(422, 'Nhập ít nhất 2 ký tự để tìm tài khoản.')
-        conditions.append(search_condition(q))
+        conditions.append(search_condition(q, User.email, User.employee_code))
     if shared is not None: conditions.append(User.id.in_(permission_users(SHARE)) == shared)
     total = await db.scalar(select(func.count()).select_from(User).where(*conditions))
     rows = (await db.execute(account_query().where(*conditions).order_by(User.full_name, User.id).offset((page-1)*20).limit(20))).mappings().all()

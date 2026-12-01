@@ -1,11 +1,12 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Eye, EyeOff, KeyRound, Plus, Search, UserRound, X } from 'lucide-react';
+import { CheckCircle2, Eye, EyeOff, KeyRound, Plus, UserRound, X } from 'lucide-react';
 import { ManagedUser, ManagedUserCreate, ManagedUserUpdate, usersApi } from './api';
 import { requestWithTimeout } from '../../services/requestTimeout';
 import { sameFields } from '../../services/unchanged';
 import { CollectionLoading } from '../../components/CollectionLoading';
 import { DraftHrmEmployeeLink, HrmEmployeeLink } from './HrmEmployeeLink';
 import { hrmEmployeeApi, type EmployeeProfile } from './hrmEmployeeApi';
+import { AdminAccountRow, AdminAccountSearch } from '../admin/AdminAccountList';
 
 const emptyCreate: ManagedUserCreate = {
   username: '', email: '', full_name: '', password: '', department: '', job_title: '',
@@ -102,13 +103,16 @@ export function UserManagement({ onChanged }: { onChanged: () => void }) {
   </div>;
   return <div className="user-admin-grid">
     <section className="admin-card user-admin-list">
-      <div className="user-admin-toolbar"><label><Search size={15} /><input aria-label="Tìm tài khoản" value={query} disabled={busy} onChange={event => { setQuery(event.target.value); setPage(1); }} placeholder="Tìm tên, email, mã nhân viên" /></label><button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => { setCreateOpen(true); setSelected(undefined); setEdit(undefined); setError(''); setSuccess(''); }}><Plus size={15} />Tạo tài khoản</button></div>
-      <div className="admin-list-status" role="status">{listLoading ? 'Đang tải…' : listError ? '' : `${total} tài khoản`}</div>
-      <div className="user-admin-items collection-viewport admin-list-viewport" role="region" aria-label="Danh sách tài khoản" tabIndex={0}>
+      <AdminAccountSearch value={query} disabled={busy} onChange={value => { setQuery(value); setPage(1); }} />
+      <div className="admin-account-list-bar">
+        <span role="status">{listLoading ? 'Đang tải…' : listError ? '' : `${total} tài khoản`}</span>
+        <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => { setCreateOpen(true); setSelected(undefined); setEdit(undefined); setError(''); setSuccess(''); }}><Plus size={15} />Tạo tài khoản</button>
+      </div>
+      <div className="admin-account-items collection-viewport admin-list-viewport" role="region" aria-label="Danh sách tài khoản" tabIndex={0}>
         {listError && <div className="alert-error" role="alert"><p>{listError}</p><button type="button" className="btn btn-outline btn-sm" onClick={() => setRetry(value => value + 1)}>Thử lại</button></div>}
         {listLoading && <CollectionLoading label="Đang tải danh sách tài khoản…" />}
         {!listLoading && !listError && !users.length && <p className="admin-list-message">Không tìm thấy tài khoản phù hợp.</p>}
-        {!listLoading && !listError && users.map(user => <button type="button" key={user.id} disabled={busy} aria-pressed={selected?.id === user.id} className={selected?.id === user.id ? 'is-selected' : ''} onClick={() => choose(user)}><span className="access-avatar">{user.full_name.charAt(0).toUpperCase()}</span><span><strong>{user.full_name}</strong><small>@{user.username} · {user.email}</small></span><em className={user.is_active ? 'is-active' : ''}>{user.is_active ? 'Hoạt động' : 'Đã khóa'}</em></button>)}
+        {!listLoading && !listError && users.map(user => <AdminAccountRow key={user.id} account={user} selected={selected?.id === user.id} disabled={busy} onSelect={() => choose(user)} />)}
       </div>
       <div className="access-pagination"><button className="btn btn-outline btn-sm" disabled={busy || listLoading || page === 1} onClick={() => setPage(value => value - 1)}>Trước</button><span>Trang {page}</span><button className="btn btn-outline btn-sm" disabled={busy || listLoading || !!listError || page * 20 >= total} onClick={() => setPage(value => value + 1)}>Sau</button></div>
     </section>
