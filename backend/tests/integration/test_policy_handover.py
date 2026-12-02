@@ -1,12 +1,14 @@
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
+from fastapi import HTTPException
 from sqlalchemy import select, func
 
 from tests.support.api_case import ApiTestCase
 from app.db.models import User
 from app.db.access import AccessRole, AccessPermission, RolePermission, UserRole, AccessAuditLog
 from app.db.applications import Application, ApplicationRole, ApplicationPermission, ApplicationRolePermission, UserApplicationAccess, ApplicationPolicyOwnership
+from app.db.migrations.hrm_admin_edit_permission import migrate_hrm_admin_edit_permission
 from app.modules.access.service import MANAGE
 from app.modules.applications import policy_linking
 from app.core.config import settings
@@ -105,6 +107,60 @@ class PolicyHandoverTests(ApiTestCase):
             async with self.sessions() as db:
                 self.assertIsNone(await db.get(ApplicationPolicyOwnership, ('bob', 'bookingreports')))
                 self.assertEqual((await db.get(UserApplicationAccess, ('bob', 'bookingreports'))).role_id, 'bookingreports:basic')
+
+    async def test_hrm_admin_edit_permission_is_seeded_before_policy_import(self):
+        snapshot = {
+            'account': {'id': 'hrm-user'},
+            'role_keys': ['admin'],
+            'permission_keys': ['hrm.records.admin_edit'],
+            'project_names': [],
+            'catalog_permission_keys': ['hrm.records.admin_edit'],
+            'revision': 'b' * 64,
+        }
+        operation = str(uuid4())
+
+        async with self.sessions() as db:
+            db.add(Application(
+                key='hrm', display_name='HRM', launch_url='http://localhost', permission_prefix='hrm',
+            ))
+            await db.flush()
+            role = ApplicationRole(
+                id='hrm:admin', application_key='hrm', key='admin', display_name='Quản trị viên',
+            )
+            db.add(role)
+            await db.flush()
+            grant = UserApplicationAccess(
+                user_id='bob', application_key='hrm', enabled=True, role_id=role.id,
+            )
+            db.add(grant)
+            await db.flush()
+
+            with self.assertRaises(HTTPException) as error:
+                await policy_linking.import_snapshot(
+                    db, grant, snapshot, await db.get(User, 'bob'), 'hrm', operation,
+                )
+            self.assertEqual(error.exception.status_code, 409)
+
+            connection = await db.connection()
+            await migrate_hrm_admin_edit_permission(connection)
+            await migrate_hrm_admin_edit_permission(connection)
+
+            permission_id = await db.scalar(
+                select(ApplicationPermission.id).where(
+                    ApplicationPermission.application_key == 'hrm',
+                    ApplicationPermission.code == 'hrm.records.admin_edit',
+                )
+            )
+            self.assertIsNotNone(permission_id)
+            self.assertIsNotNone(await db.get(
+                ApplicationRolePermission, (role.id, permission_id),
+            ))
+            await policy_linking.import_snapshot(
+                db, grant, snapshot, await db.get(User, 'bob'), 'hrm', operation,
+            )
+            ownership = await db.get(ApplicationPolicyOwnership, ('bob', 'hrm'))
+            self.assertEqual(ownership.role_keys, ['admin'])
+            self.assertEqual(ownership.imported_snapshot['permission_keys'], ['hrm.records.admin_edit'])
 
     async def test_form_opened_before_handover_cannot_overwrite_imported_rights(self):
         payload = await self.payload('workflows')
