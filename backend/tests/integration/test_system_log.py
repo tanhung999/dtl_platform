@@ -12,6 +12,7 @@ from app.core.config import settings
 from app.db.access import AccessAuditLog, AccessPermission, AccessRole, RolePermission, UserRole
 from app.db.applications import Application, ApplicationPermission, ApplicationRole, OidcSession, UserApplicationAccess
 from app.db.migrations.system_log_client import migrate_system_log_client
+from app.db.models import User
 from app.modules.access.service import MANAGE
 
 
@@ -131,6 +132,37 @@ class SystemLogTests(ApiTestCase):
         self.assertEqual(status, 200)
         self.assertEqual([(row['action'], row['username'], row['source']) for row in result['items']], [('app_sign_in', 'bob', 'application')])
         self.assertEqual((result['items'][0]['client_ip'], result['items'][0]['user_agent']), (report['client_ip'], report['user_agent']))
+
+    async def test_hrm_session_lifecycle_is_visible_and_scoped_to_hrm(self):
+        async with self.sessions() as db:
+            db.add(Application(key='hrm', display_name='DT HRM', launch_url='https://hrm.test', permission_prefix='hrm'))
+            (await db.get(User, 'bob')).identity_subject = 'keycloak-bob'
+            await db.commit()
+
+        endpoint = '/api/integrations/applications/hrm/session-events'
+        header = {'X-DTL-Integration-Secret': 'test-hrm-credentials'}
+        recorded = [('app_sign_in', None), ('app_sign_out', None), ('app_session_revoked', 'platform_revocation')]
+        with patch.object(settings, 'INTEGRATION_HRM_SECRET', 'test-hrm-credentials'), patch.object(
+            settings, 'INTEGRATION_BOOKINGREPORTS_SECRET', 'test-booking-credentials',
+        ):
+            for action, reason in recorded:
+                report = {'event_id': str(uuid4()), 'subject': 'keycloak-bob', 'action': action, 'reason': reason}
+                for _ in range(2):
+                    status, _ = await self.request('POST', endpoint, user=None, payload=report, headers_extra=header)
+                    self.assertEqual(status, 204)
+            booking_header = {'X-DTL-Integration-Secret': 'test-booking-credentials'}
+            status, _ = await self.request('POST', endpoint, user=None, payload=report, headers_extra=booking_header)
+            self.assertEqual(status, 401)
+            status, _ = await self.request('POST', REPORT, user=None, payload=report, headers_extra=booking_header)
+            self.assertEqual(status, 422)
+
+        status, result = await self.request('GET', ACTIVITY, query={'application': 'hrm'})
+        self.assertEqual(status, 200)
+        self.assertEqual([(row['action'], row['reason']) for row in result['items']], recorded[::-1])
+        self.assertTrue(all(row['username'] == 'bob' and row['source'] == 'application' for row in result['items']))
+        status, result = await self.request('GET', ACTIVITY, query={'application': 'hrm', 'action': 'app_session_revoked'})
+        self.assertEqual(status, 200)
+        self.assertEqual(len(result['items']), 1)
 
     async def test_permission_history_uses_existing_rows_and_filters(self):
         async with self.sessions() as db:

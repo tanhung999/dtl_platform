@@ -10,6 +10,7 @@ const operations: Record<string, string> = {
   sso_verify: 'Xác minh vé truy cập SSO',
   app_sign_in: 'Đăng nhập ứng dụng',
   app_sign_out: 'Đăng xuất ứng dụng',
+  app_session_revoked: 'Thu hồi phiên ứng dụng',
 };
 
 const sources: Record<string, string> = { platform: 'Platform', keycloak: 'Platform qua Keycloak', application: 'Ứng dụng đích xác nhận' };
@@ -30,6 +31,8 @@ const reasons: Record<string, string> = {
   admin_password_reset: 'Quản trị viên đặt lại mật khẩu.',
   password_changed: 'Người dùng đã thay đổi mật khẩu.',
   security_revocation: 'Phiên được thu hồi theo chính sách bảo mật.',
+  platform_revocation: 'HRM đã áp dụng yêu cầu thu hồi các phiên cũ từ Platform.',
+  access_revoked: 'HRM đã kết thúc phiên sau khi quyền truy cập, liên kết hoặc phiên bản xác thực thay đổi.',
   client_sign_out: 'Người dùng đăng xuất khỏi giao diện Platform.',
   unknown_application: 'Ứng dụng không tồn tại trong danh mục.',
   application_unavailable: 'Ứng dụng đang tạm ngừng hoặc đang phát triển.',

@@ -25,6 +25,11 @@ export interface ManagedUserPage { items: ManagedUser[]; total: number; page: nu
 export type ManagedUserCreate = Omit<ManagedUser, 'id' | 'identity_subject' | 'is_active' | 'created_at' | 'platform_admin'> & { password: string };
 export type ManagedUserUpdate = Pick<ManagedUser, 'email' | 'full_name' | 'department' | 'job_title' | 'employee_code' | 'phone' | 'office_location' | 'is_active' | 'position_id' | 'work_location_id'>;
 
+interface NotificationEmployee { full_name: string; employee_code: string }
+export type HrmEmployeeNotification =
+  | { kind: 'employee_created'; employee: NotificationEmployee; fields: Pick<ManagedUserCreate, 'username' | 'full_name' | 'email' | 'employee_code'> }
+  | { kind: 'employee_terminated'; employee: NotificationEmployee; account: ManagedUser };
+
 const json = (method: string, body: unknown) => ({ method, body: JSON.stringify(body) });
 export const usersApi = {
   list: (q = '', page = 1, signal?: AbortSignal) => {
@@ -32,7 +37,14 @@ export const usersApi = {
     if (q.trim()) params.set('q', q.trim());
     return requestWithTimeout<ManagedUserPage>('/api/admin/users?' + params, { signal, cache: 'no-store' });
   },
-  create: (payload: ManagedUserCreate) => requestWithTimeout<ManagedUser>('/api/admin/users', json('POST', payload)),
-  update: (id: string, payload: ManagedUserUpdate) => requestWithTimeout<ManagedUser>(`/api/admin/users/${id}`, json('PUT', payload)),
+  hrmNotification: (id: string, signal: AbortSignal) => requestWithTimeout<HrmEmployeeNotification>(
+    `/api/admin/users/hrm-notifications/${encodeURIComponent(id)}`, { signal, cache: 'no-store' },
+  ),
+  create: (payload: ManagedUserCreate, notificationId?: string) => requestWithTimeout<ManagedUser>(
+    '/api/admin/users', json('POST', { ...payload, hrm_notification_id: notificationId }),
+  ),
+  update: (id: string, payload: ManagedUserUpdate, notificationId?: string) => requestWithTimeout<ManagedUser>(
+    `/api/admin/users/${id}`, json('PUT', { ...payload, hrm_notification_id: notificationId }),
+  ),
   resetPassword: (id: string, password: string) => requestWithTimeout<void>(`/api/admin/users/${id}/password`, json('PUT', { password })),
 };

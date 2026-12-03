@@ -40,6 +40,7 @@ from app.modules.applications.policy_linking import router as policy_linking_rou
 from app.modules.applications.provisioning import router as provisioning_router
 from app.modules.users.router import router as user_admin_router
 from app.modules.users.employee_linking import router as employee_linking_router
+from app.modules.notifications.hrm_employee_events import router as hrm_employee_events_router
 from app.modules.organization.router import router as organization_router
 from app.modules.notifications.scheduling import sync_task_jobs
 from app.modules.maintenance.cleanup import run_cleanup_worker
@@ -189,6 +190,7 @@ app.include_router(auth_router)
 app.include_router(oidc_auth_router)
 app.include_router(notifications_router)
 app.include_router(notification_integrations_router)
+app.include_router(hrm_employee_events_router)
 app.include_router(notification_access_router)
 app.include_router(sso_router)
 app.include_router(system_log_router)

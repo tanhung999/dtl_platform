@@ -5,7 +5,8 @@ from app.db.models import User, Task, Note, TaskFollower
 from app.db.calendar import CalendarEvent as Event, CalendarEventFollower
 from app.db.note_scheduling import NoteCalendarSchedule as Schedule
 from app.db.notifications import Notification as N
-from app.modules.access.service import SHARE, permission_users
+from app.modules.access.service import MANAGE, SHARE, permission_users
+from .hrm_employee_events import HRM_EMPLOYEE_RESOURCE
 
 
 def active_grants():
@@ -35,7 +36,9 @@ def visible_notice():
         N.kind.notin_(('task.follow_reminder', 'task.personal_reminder', 'event.follow_reminder')),
         and_(N.kind.in_(('task.follow_reminder', 'task.personal_reminder')), followed_task), and_(N.kind == 'event.follow_reminder', followed_event)))
     from .external_access import external_visibility
-    return or_(and_(N.source == 'platform', or_(personal, grant)), and_(N.source != 'platform', external_visibility()))
+    administrator = or_(N.resource_type != HRM_EMPLOYEE_RESOURCE, N.user_id.in_(permission_users(MANAGE)))
+    return and_(administrator, or_(and_(N.source == 'platform', or_(personal, grant)),
+        and_(N.source != 'platform', external_visibility())))
 
 
 async def ownership_labels(db, viewer_id):

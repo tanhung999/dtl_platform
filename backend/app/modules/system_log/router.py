@@ -15,7 +15,7 @@ from app.modules.access.service import MANAGE, require
 from app.modules.applications.integration import _authorize
 from app.modules.auth.dependencies import get_current_user
 from .client import normalize_ip, normalize_user_agent
-from .events import ActivityAction, ActivityOutcome, activity
+from .events import ActivityAction, ActivityOutcome, SessionEventAction, activity
 from .query import LogFilters, filter_log, read_log_page
 
 router = APIRouter(prefix='/api/admin/system-log', tags=['System log'])
@@ -49,8 +49,9 @@ class SessionEventReport(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
     event_id: UUID
-    subject: str = Field(min_length=1, max_length=200)
-    action: Literal['app_sign_in', 'app_sign_out']
+    subject: str = Field(min_length=1, max_length=255)
+    action: SessionEventAction
+    reason: Literal['platform_revocation', 'access_revoked'] | None = None
     occurred_at: AwareDatetime | None = None
     client_ip: IPvAnyAddress | None = None
     user_agent: str | None = Field(None, max_length=512)
@@ -63,8 +64,12 @@ async def report_session_event(
     db: Database,
     secret: Annotated[str | None, Header(alias='X-DTL-Integration-Secret')] = None,
 ):
-    """Accept a confirmed local session creation or logout from the application."""
+    """Accept an application-confirmed session event."""
     _authorize(application_key, secret)
+    if payload.action == 'app_session_revoked' and (application_key != 'hrm' or payload.reason is None):
+        raise HTTPException(422, 'Cần sự kiện thu hồi phiên hợp lệ từ DT HRM.')
+    if payload.action != 'app_session_revoked' and payload.reason is not None:
+        raise HTTPException(422, 'Lý do này chỉ áp dụng cho sự kiện thu hồi phiên.')
     if not await db.get(Application, application_key):
         raise HTTPException(404, 'Ứng dụng không tồn tại.')
     if payload.subject.startswith('platform:'):
@@ -74,7 +79,7 @@ async def report_session_event(
     if not account:
         raise HTTPException(404, 'Không tìm thấy tài khoản Platform.')
 
-    entry = activity(payload.action, 'success', account, application_key=application_key, source='application')
+    entry = activity(payload.action, 'success', account, application_key=application_key, source='application', reason=payload.reason)
     entry.report_id = str(payload.event_id)
     entry.client_ip = normalize_ip(str(payload.client_ip)) if payload.client_ip else None
     entry.user_agent = normalize_user_agent(payload.user_agent)
@@ -90,5 +95,5 @@ async def report_session_event(
         ))
         if not existing:
             raise
-        if existing.action != payload.action or existing.user_id != account.id:
+        if existing.action != payload.action or existing.user_id != account.id or existing.reason != payload.reason:
             raise HTTPException(409, 'Mã sự kiện đã được sử dụng cho hoạt động khác.') from exc

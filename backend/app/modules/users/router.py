@@ -4,6 +4,7 @@ import re
 import secrets
 from datetime import datetime
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -19,6 +20,7 @@ from app.modules.access.audit import record
 from app.modules.access.service import MANAGE, has_permission, permission_users, require
 from app.modules.auth.dependencies import get_current_user
 from app.modules.users.keycloak import keycloak_user_admin
+from .hrm_employee_notifications import review_notification
 
 
 router = APIRouter(prefix='/api/admin/users', tags=['User administration'])
@@ -51,6 +53,7 @@ class UserCreate(BaseModel):
     platform_admin: bool = False
     position_id: str | None = None
     work_location_id: str | None = None
+    hrm_notification_id: UUID | None = None
 
     @field_validator('username')
     @classmethod
@@ -89,6 +92,7 @@ class UserUpdate(BaseModel):
     platform_admin: bool | None = None
     position_id: str | None = None
     work_location_id: str | None = None
+    hrm_notification_id: UUID | None = None
 
     @field_validator('email')
     @classmethod
@@ -191,9 +195,43 @@ async def list_users(
     }
 
 
+@router.get('/hrm-notifications/{notification_id}')
+async def open_hrm_notification(notification_id: UUID, actor: CurrentUser, db: Database, response: Response):
+    await require(db, actor.id, MANAGE)
+    response.headers['Cache-Control'] = 'private, no-store'
+    event, employee, target = await review_notification(db, actor.id, notification_id)
+    profile = {'full_name': employee.full_name, 'employee_code': employee.employee_code}
+    if target:
+        position = await db.get(Position, target.position_id) if target.position_id else None
+        location = await db.get(WorkLocation, target.work_location_id) if target.work_location_id else None
+        account = _view(target, await _is_platform_admin(db, target.id), position, location)
+        return {'kind': event.kind, 'employee': profile, 'account': account}
+
+    try:
+        email = _validate_email(employee.email)
+    except ValueError:
+        email = ''
+    username = email.partition('@')[0]
+    if not re.fullmatch(r'[a-z0-9][a-z0-9._-]{2,79}', username) or await db.scalar(
+        select(User.id).where(func.lower(User.username) == username)
+    ):
+        username = ''
+    full_name = ' '.join(employee.full_name.split())
+    employee_code = employee.employee_code.strip()
+    return {'kind': event.kind, 'employee': profile, 'fields': {
+        'full_name': full_name if 2 <= len(full_name) <= 120 else '', 'email': email,
+        'employee_code': employee_code if len(employee_code) <= 50 else '', 'username': username,
+    }}
+
+
 @router.post('', response_model=UserView, status_code=201)
 async def create_user(payload: UserCreate, actor: CurrentUser, db: Database):
     await require(db, actor.id, MANAGE)
+    notice_event = None
+    if payload.hrm_notification_id:
+        notice_event, _, _ = await review_notification(
+            db, actor.id, payload.hrm_notification_id, kind='employee_created', lock=True,
+        )
     duplicate = await db.scalar(select(User.id).where(or_(
         func.lower(User.username) == payload.username, func.lower(User.email) == payload.email,
     )))
@@ -226,7 +264,11 @@ async def create_user(payload: UserCreate, actor: CurrentUser, db: Database):
         await db.flush()
         if payload.platform_admin:
             db.add(UserRole(user_id=target.id, role_id='access_admin'))
-        record(db, actor, target, 'user_created', {'platform_admin': payload.platform_admin})
+        changes = {'platform_admin': payload.platform_admin}
+        if notice_event:
+            notice_event.created_account_id = target.id
+            changes['hrm_employee_event_id'] = notice_event.id
+        record(db, actor, target, 'user_created', changes)
         await db.flush()
     except Exception:
         await keycloak_user_admin.delete_user(subject)
@@ -245,6 +287,13 @@ async def update_user(target_id: str, payload: UserUpdate, actor: CurrentUser, d
         raise HTTPException(404, 'Không tìm thấy tài khoản.')
     if target.id == actor.id and (not payload.is_active or payload.platform_admin is False):
         raise HTTPException(422, 'Không thể tự khóa hoặc tự thu hồi quyền quản trị của chính mình.')
+    notice_event = None
+    if payload.hrm_notification_id and not payload.is_active:
+        notice_event, _, linked = await review_notification(
+            db, actor.id, payload.hrm_notification_id, kind='employee_terminated',
+        )
+        if linked is None or linked.id != target.id:
+            raise HTTPException(409, 'Thông báo nghỉ việc không khớp tài khoản đang mở.')
     current_admin = await _is_platform_admin(db, target.id)
     if payload.platform_admin is not None and payload.platform_admin != current_admin:
         raise HTTPException(409, 'Hãy thay đổi quyền Platform trong mục Phân quyền.')
@@ -288,6 +337,7 @@ async def update_user(target_id: str, payload: UserUpdate, actor: CurrentUser, d
         from app.modules.auth.oidc import end_user_sessions
         await end_user_sessions(db, target, actor=actor, reason='account_disabled')
     record(db, actor, target, 'user_updated', {
+        **({'hrm_employee_event_id': notice_event.id} if notice_event else {}),
         'before': before,
         'after': {
             'email': payload.email, 'full_name': payload.full_name,

@@ -40,6 +40,16 @@ class Notification(Base):
     snoozed_until = Column(UTCDateTime(), nullable=True)
 
 
+class HrmEmployeeEvent(Base):
+    __tablename__ = 'hrm_employee_events'
+
+    id = Column(String(36), primary_key=True)
+    kind = Column(String(40), nullable=False)
+    fingerprint = Column(String(64), nullable=False)
+    # Retain the outcome so a retry cannot create another account after deletion.
+    created_account_id = Column(String(36), nullable=True)
+
+
 class NotificationJob(Base):
     __tablename__ = 'notification_jobs'
     __table_args__ = (

@@ -6,6 +6,8 @@ import { eventDate } from '../calendar/dateUtils';
 import { useLatestRequest } from '../../services/useLatestRequest';
 import { appsApi } from '../apps/api';
 import { createContext, ReactNode, useContext, useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { adminRoutes, hrmNotificationParam } from '../dashboard/navigation';
 import { useTasks } from '../tasks/context/TasksContext';
 import { useInvalidation } from '../realtime/useInvalidation';
 import { WORKSPACE_CHANGED } from '../realtime/useWorkspaceRealtime';
@@ -20,6 +22,7 @@ interface State {
 const Context = createContext<State | null>(null);
 export function NotificationsProvider({ userId, children }: { userId: string; children: ReactNode }) {
   const tasks = useTasks();
+  const navigate = useNavigate();
   const [noteId, setNoteId] = useState<string>(), [event, setEvent] = useState<CalendarEvent>();
   const opening = useLatestRequest();
   const closeEditor = () => { opening.cancel(); setNoteId(undefined); setEvent(undefined); };
@@ -65,6 +68,10 @@ export function NotificationsProvider({ userId, children }: { userId: string; ch
         }
         else if (destination.calendar_owner_id) window.dispatchEvent(new CustomEvent('calendar:open-shared', { detail: destination.calendar_owner_id }));
         else if (destination.task_id) await tasks.openTask(destination.task_id, controller.signal);
+        else if (destination.hrm_employee_notification_id) {
+          const params = new URLSearchParams({ [hrmNotificationParam]: destination.hrm_employee_notification_id });
+          navigate(`${adminRoutes.users}?${params}`);
+        }
         else if (destination.target_app) {
           const session = await appsApi.launchSubApp(destination.target_app, 15000, destination.action_path || '/');
           if (!controller.signal.aborted) window.location.assign(session.launch_url);
