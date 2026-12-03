@@ -10,10 +10,8 @@ from app.db.models import User
 from app.db.system_log import UserActivityEvent
 from .client import AuditClient, audit_client
 
-ActivityAction = Literal[
-    'sign_in', 'sign_out', 'session_revoked', 'sso_launch', 'sso_verify',
-    'app_sign_in', 'app_sign_out',
-]
+SessionEventAction = Literal['app_sign_in', 'app_sign_out', 'app_session_revoked']
+ActivityAction = Literal['sign_in', 'sign_out', 'session_revoked', 'sso_launch', 'sso_verify', SessionEventAction]
 ActivityOutcome = Literal['success', 'denied', 'failure']
 logger = logging.getLogger(__name__)
 

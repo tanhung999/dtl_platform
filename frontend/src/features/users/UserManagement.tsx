@@ -1,12 +1,14 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Eye, EyeOff, KeyRound, Plus, UserRound, X } from 'lucide-react';
-import { ManagedUser, ManagedUserCreate, ManagedUserUpdate, usersApi } from './api';
+import { useLocation, useSearchParams } from 'react-router-dom';
+import { HrmEmployeeNotification, ManagedUser, ManagedUserCreate, ManagedUserUpdate, usersApi } from './api';
 import { requestWithTimeout } from '../../services/requestTimeout';
 import { sameFields } from '../../services/unchanged';
 import { CollectionLoading } from '../../components/CollectionLoading';
 import { DraftHrmEmployeeLink, HrmEmployeeLink } from './HrmEmployeeLink';
 import { hrmEmployeeApi, type EmployeeProfile } from './hrmEmployeeApi';
 import { AdminAccountRow, AdminAccountSearch } from '../admin/AdminAccountList';
+import { hrmNotificationParam } from '../dashboard/navigation';
 
 const emptyCreate: ManagedUserCreate = {
   username: '', email: '', full_name: '', password: '', department: '', job_title: '',
@@ -22,6 +24,15 @@ const editableUser = (user: ManagedUser): ManagedUserUpdate => ({
 });
 
 export function UserManagement({ onChanged }: { onChanged: () => void }) {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const locationKey = useLocation().key;
+  const notificationId = searchParams.get(hrmNotificationParam) || undefined;
+  const currentNotificationId = useRef(notificationId);
+  currentNotificationId.current = notificationId;
+  const [notice, setNotice] = useState<HrmEmployeeNotification>();
+  const [noticeLoading, setNoticeLoading] = useState(Boolean(notificationId));
+  const [noticeError, setNoticeError] = useState('');
+  const [noticeRetry, setNoticeRetry] = useState(0);
   const [users, setUsers] = useState<ManagedUser[]>([]), [selected, setSelected] = useState<ManagedUser>();
   const [query, setQuery] = useState(''), [page, setPage] = useState(1), [total, setTotal] = useState(0);
   const [createOpen, setCreateOpen] = useState(false), [create, setCreate] = useState(emptyCreate);
@@ -32,6 +43,31 @@ export function UserManagement({ onChanged }: { onChanged: () => void }) {
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [success, setSuccess] = useState('');
   const [listLoading, setListLoading] = useState(true), [listError, setListError] = useState(''), [retry, setRetry] = useState(0);
+  useEffect(() => {
+    setNoticeLoading(Boolean(notificationId));
+    setNoticeError('');
+    setNotice(undefined);
+    if (!notificationId) return;
+
+    const controller = new AbortController();
+    setSelected(undefined); setEdit(undefined); setCreateOpen(false); setCreate(emptyCreate);
+    setDraftProfile(null); setProfileToReview(null); setNewPassword(''); setShowNewPassword(false);
+    setError(''); setSuccess('');
+    usersApi.hrmNotification(notificationId, controller.signal).then(result => {
+      if (controller.signal.aborted) return;
+      setNotice(result);
+      if (result.kind === 'employee_created') {
+        setCreate({ ...emptyCreate, ...result.fields });
+        setCreateOpen(true);
+      } else {
+        setSelected(result.account);
+        setEdit(editableUser(result.account));
+      }
+    }).catch(reason => {
+      if (!controller.signal.aborted) setNoticeError((reason as Error).message);
+    }).finally(() => { if (!controller.signal.aborted) setNoticeLoading(false); });
+    return () => controller.abort();
+  }, [notificationId, locationKey, noticeRetry]);
   useEffect(() => {
     const controller = new AbortController();
     setListLoading(true);
@@ -49,7 +85,17 @@ export function UserManagement({ onChanged }: { onChanged: () => void }) {
     }).finally(() => { if (!controller.signal.aborted) setListLoading(false); });
     return () => controller.abort();
   }, [query, page, retry]);
+  const clearNotice = () => {
+    if (!notificationId) return;
+    setNotice(undefined); setNoticeLoading(false); setNoticeError('');
+    setSearchParams(current => {
+      const params = new URLSearchParams(current);
+      params.delete(hrmNotificationParam);
+      return params;
+    }, { replace: true });
+  };
   const choose = (user: ManagedUser) => {
+    clearNotice();
     setSelected(user); setEdit(editableUser(user));
     setDraftProfile(null);
     setProfileToReview(null);
@@ -58,7 +104,7 @@ export function UserManagement({ onChanged }: { onChanged: () => void }) {
   const submitCreate = async (event: FormEvent) => {
     event.preventDefault(); if (busy) return; setBusy(true); setError(''); setSuccess('');
     try {
-      const created = await usersApi.create(create);
+      const created = await usersApi.create(create, notificationId);
       let message = 'Đã tạo tài khoản hệ thống.';
       let linkError = '';
       if (draftProfile) {
@@ -73,24 +119,34 @@ export function UserManagement({ onChanged }: { onChanged: () => void }) {
           linkError = 'Tài khoản đã được tạo. Kiểm tra lại hồ sơ HRM. ' + (reason as Error).message;
         }
       }
-      setCreate(emptyCreate);
       setPage(1);
       setRetry(value => value + 1);
-      choose(created);
-      setSuccess(message);
-      setError(linkError);
-      if (linkError) setProfileToReview(draftProfile);
+      if (notificationId === currentNotificationId.current) {
+        setCreate(emptyCreate);
+        choose(created);
+        setSuccess(message);
+        setError(linkError);
+        if (linkError) setProfileToReview(draftProfile);
+      }
       onChanged();
-    } catch (reason) { setError((reason as Error).message); } finally { setBusy(false); }
+    } catch (reason) {
+      if (notificationId === currentNotificationId.current) setError((reason as Error).message);
+    } finally { setBusy(false); }
   };
   const submitEdit = async (event: FormEvent) => {
     event.preventDefault(); if (!selected || !edit || busy) return;
     if (sameFields({ ...edit }, { ...editableUser(selected) })) { setError(''); setSuccess('Thông tin chưa thay đổi.'); return; }
     setBusy(true); setError(''); setSuccess('');
     try {
-      const updated = await usersApi.update(selected.id, edit); setSelected(updated); setEdit(editableUser(updated)); setUsers(current => current.map(item => item.id === updated.id ? updated : item));
-      setSuccess('Đã cập nhật thông tin tài khoản.'); onChanged();
-    } catch (reason) { setError((reason as Error).message); } finally { setBusy(false); }
+      const updated = await usersApi.update(selected.id, edit, notificationId);
+      setUsers(current => current.map(item => item.id === updated.id ? updated : item));
+      if (notificationId === currentNotificationId.current) {
+        setSelected(updated); setEdit(editableUser(updated)); setSuccess('Đã cập nhật thông tin tài khoản.');
+      }
+      onChanged();
+    } catch (reason) {
+      if (notificationId === currentNotificationId.current) setError((reason as Error).message);
+    } finally { setBusy(false); }
   };
   const resetPassword = async () => {
     if (!selected || newPassword.length < 8 || busy) return; setBusy(true); setError(''); setSuccess('');
@@ -101,12 +157,20 @@ export function UserManagement({ onChanged }: { onChanged: () => void }) {
     {success && <p className="access-success" role="status"><CheckCircle2 size={17} />{success}</p>}
     {error && <p className="alert-error" role="alert">{error}</p>}
   </div>;
+  const noticeProfile = notice && <p className="user-department-warning">
+    Hồ sơ HRM <strong>{notice.employee.full_name} ({notice.employee.employee_code})</strong>.{' '}
+    {notice.kind === 'employee_created' ? 'Kiểm tra thông tin và đặt mật khẩu khởi tạo trước khi tạo tài khoản.'
+      : 'Nhân viên đã nghỉ việc. Kiểm tra tài khoản đang mở trước khi tắt trạng thái hoạt động.'}
+  </p>;
   return <div className="user-admin-grid">
     <section className="admin-card user-admin-list">
       <AdminAccountSearch value={query} disabled={busy} onChange={value => { setQuery(value); setPage(1); }} />
       <div className="admin-account-list-bar">
         <span role="status">{listLoading ? 'Đang tải…' : listError ? '' : `${total} tài khoản`}</span>
-        <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => { setCreateOpen(true); setSelected(undefined); setEdit(undefined); setError(''); setSuccess(''); }}><Plus size={15} />Tạo tài khoản</button>
+        <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => {
+          if (notificationId) { clearNotice(); setCreate(emptyCreate); setDraftProfile(null); }
+          setCreateOpen(true); setSelected(undefined); setEdit(undefined); setError(''); setSuccess('');
+        }}><Plus size={15} />Tạo tài khoản</button>
       </div>
       <div className="admin-account-items collection-viewport admin-list-viewport" role="region" aria-label="Danh sách tài khoản" tabIndex={0}>
         {listError && <div className="alert-error" role="alert"><p>{listError}</p><button type="button" className="btn btn-outline btn-sm" onClick={() => setRetry(value => value + 1)}>Thử lại</button></div>}
@@ -117,8 +181,11 @@ export function UserManagement({ onChanged }: { onChanged: () => void }) {
       <div className="access-pagination"><button className="btn btn-outline btn-sm" disabled={busy || listLoading || page === 1} onClick={() => setPage(value => value - 1)}>Trước</button><span>Trang {page}</span><button className="btn btn-outline btn-sm" disabled={busy || listLoading || !!listError || page * 20 >= total} onClick={() => setPage(value => value + 1)}>Sau</button></div>
     </section>
     <section className="admin-card user-admin-editor">
-      {createOpen ? <form onSubmit={submitCreate}>
-        <div className="user-editor-title"><div><h2>Tạo tài khoản</h2><p>Tài khoản dùng chung cho Platform và các ứng dụng được cấp quyền.</p></div><button type="button" className="icon-btn" disabled={busy} onClick={() => { setCreateOpen(false); setDraftProfile(null); }} aria-label="Đóng"><X size={18} /></button></div>
+      {noticeLoading ? <CollectionLoading label="Đang đối chiếu hồ sơ nhân viên HRM…" /> : noticeError ? <div role="alert" className="alert-error">
+        <p>{noticeError}</p><button className="btn btn-outline btn-sm" type="button" onClick={() => setNoticeRetry(value => value + 1)}>Kiểm tra lại</button>
+      </div> : createOpen ? <form onSubmit={submitCreate}>
+        <div className="user-editor-title"><div><h2>Tạo tài khoản</h2><p>Tài khoản dùng chung cho Platform và các ứng dụng được cấp quyền.</p></div><button type="button" className="icon-btn" disabled={busy} onClick={() => { if (notificationId) setCreate(emptyCreate); clearNotice(); setCreateOpen(false); setDraftProfile(null); }} aria-label="Đóng"><X size={18} /></button></div>
+        {noticeProfile}
         {feedback}
         <fieldset disabled={busy} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
           <UserFields mode="create" value={create} onChange={setCreate} />
@@ -128,6 +195,7 @@ export function UserManagement({ onChanged }: { onChanged: () => void }) {
       </form> : selected && edit ? <>
         <form onSubmit={submitEdit}>
           <div className="user-editor-title"><div><h2>{selected.full_name}</h2><p>@{selected.username} · {selected.identity_subject ? 'Đã kích hoạt' : 'Chưa kích hoạt'}</p></div></div>
+          {noticeProfile}
           {feedback}
           <UserFields key={[selected.id, selected.position_id, selected.work_location_id, selected.department, selected.job_title].join(':')} mode="edit" username={selected.username} value={edit} onChange={setEdit} />
           <button className="btn btn-primary" disabled={busy}>{busy ? 'Đang lưu…' : 'Lưu thay đổi'}</button>

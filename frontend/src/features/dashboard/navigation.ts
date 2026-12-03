@@ -27,6 +27,8 @@ export const adminRoutes = {
   systemLog: '/admin/system-log',
 } as const;
 
+export const hrmNotificationParam = 'hrm_notification';
+
 export function pageForPath(pathname: string): RoutedPage | undefined {
   const path = pathname.replace(/\/+$/, '').toLowerCase() || '/';
   if (path === workspaceRoutes.admin.path || path.startsWith(`${workspaceRoutes.admin.path}/`)) return 'admin';

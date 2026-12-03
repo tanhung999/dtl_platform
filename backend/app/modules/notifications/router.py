@@ -13,6 +13,7 @@ from app.core.database import get_db
 from app.db.models import Task, User, utcnow
 from app.db.notifications import Notification as N, NotificationJob as Job, NotificationPreference as Preference
 from .auth import notification_user
+from .hrm_employee_events import HRM_EMPLOYEE_RESOURCE
 from .sharing import visible_notice, ownership_labels
 from app.modules.tasks.deadlines import deadline_at
 from .service import changed, insert_unique, select_feed, serialize, utc, notification_time, notification_time_column
@@ -197,6 +198,8 @@ async def destination(id: str, user: UserArg, db: DbArg):
         # owned() rechecks live scope/privacy; shared resources are always read-only.
         return {'calendar_owner_id': row.calendar_owner_id}
     if row.source == 'platform':
+        if row.resource_type == HRM_EMPLOYEE_RESOURCE:
+            return {'hrm_employee_notification_id': row.id}
         if row.resource_type == 'note' and row.note_id:
             from app.db.models import Note
             note = await db.scalar(select(Note).where(Note.id == row.note_id, Note.user_id == user.id))
