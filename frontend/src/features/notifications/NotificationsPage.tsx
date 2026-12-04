@@ -6,7 +6,6 @@ import { useNotificationFeed } from './useNotificationFeed';
 import { NotificationCard } from './NotificationCard';
 import { NotificationSettings } from './NotificationSettings';
 import { NotificationSource, SOURCE_LABELS } from './types';
-import { notificationTime } from './notificationTime';
 export function NotificationsPage() {
   const data = useNotifications(), feed = useNotificationFeed();
   const [settings, setSettings] = useState(false), [error, setError] = useState('');
@@ -24,7 +23,9 @@ export function NotificationsPage() {
     <div ref={results} className="notifications-feed collection-viewport" role="region" aria-label="Danh sách thông báo" tabIndex={0}>
       {(feed.error || data.error || error) && <p role="alert" className="notification-error">{feed.error || data.error || error}<button type="button" onClick={data.refresh}>Thử lại</button></p>}
       {feed.loading ? <CollectionLoading label="Đang tải thông báo…" /> : feed.page?.items.map(item => {
-        const day = new Date(notificationTime(item)).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }), heading = previousDay !== day; previousDay = day;
+        const day = new Date(item.created_at).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+        const heading = previousDay !== day;
+        previousDay = day;
         return <div key={item.id}>{heading && <h2 className="notification-day-heading">{day === today ? 'Hôm nay' : day}</h2>}<NotificationCard item={item} /></div>;
       })}
       {!feed.loading && !feed.error && !feed.page?.items.length && <p className="notification-empty">Không có thông báo trong nhóm này.</p>}
