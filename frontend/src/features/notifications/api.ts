@@ -7,7 +7,7 @@ export const notificationsApi = {
   list: (filter: NotificationFilter, source: NotificationSource | '', before?: string, signal?: AbortSignal) => {
     const params = new URLSearchParams({ filter, limit: '25' });
     if (source) params.set('source', source); if (before) params.set('before', before);
-    return requestWithTimeout<NotificationPage>(`${base}?${params}`, { signal });
+    return requestWithTimeout<NotificationPage>(`${base}?${params}`, { signal, cache: 'no-store' });
   },
   state: (id: string, payload: { read?: boolean; dismissed?: boolean }) => requestWithTimeout<void>(`${base}/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   readAll: async (through: string) => {

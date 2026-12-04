@@ -20,7 +20,7 @@ from app.modules.access.audit import record
 from app.modules.access.service import MANAGE, has_permission, permission_users, require
 from app.modules.auth.dependencies import get_current_user
 from app.modules.users.keycloak import keycloak_user_admin
-from .hrm_employee_notifications import review_notification
+from .hrm_employee_notifications import employee_organization_fields, review_notification
 
 
 router = APIRouter(prefix='/api/admin/users', tags=['User administration'])
@@ -207,21 +207,26 @@ async def open_hrm_notification(notification_id: UUID, actor: CurrentUser, db: D
         account = _view(target, await _is_platform_admin(db, target.id), position, location)
         return {'kind': event.kind, 'employee': profile, 'account': account}
 
+    email = employee.email.strip()
     try:
-        email = _validate_email(employee.email)
+        username = _validate_email(email).partition('@')[0]
     except ValueError:
-        email = ''
-    username = email.partition('@')[0]
+        email = username = ''
     if not re.fullmatch(r'[a-z0-9][a-z0-9._-]{2,79}', username) or await db.scalar(
         select(User.id).where(func.lower(User.username) == username)
     ):
         username = ''
     full_name = ' '.join(employee.full_name.split())
     employee_code = employee.employee_code.strip()
-    return {'kind': event.kind, 'employee': profile, 'fields': {
+    phone = _clean_optional(employee.phone)
+    profile.update(department_name=employee.department_name, position_name=employee.position_name)
+    fields = {
         'full_name': full_name if 2 <= len(full_name) <= 120 else '', 'email': email,
         'employee_code': employee_code if len(employee_code) <= 50 else '', 'username': username,
-    }}
+        'phone': phone if len(phone) <= 30 else '',
+    }
+    fields.update(await employee_organization_fields(db, employee))
+    return {'kind': event.kind, 'employee': profile, 'fields': fields}
 
 
 @router.post('', response_model=UserView, status_code=201)

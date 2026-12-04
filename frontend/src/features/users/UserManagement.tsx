@@ -157,8 +157,12 @@ export function UserManagement({ onChanged }: { onChanged: () => void }) {
     {success && <p className="access-success" role="status"><CheckCircle2 size={17} />{success}</p>}
     {error && <p className="alert-error" role="alert">{error}</p>}
   </div>;
+  const hrmOrganization = notice?.kind === 'employee_created'
+    ? [notice.employee.department_name, notice.employee.position_name].filter(Boolean).join(' · ')
+    : '';
   const noticeProfile = notice && <p className="user-department-warning">
-    Hồ sơ HRM <strong>{notice.employee.full_name} ({notice.employee.employee_code})</strong>.{' '}
+    Hồ sơ HRM <strong>{notice.employee.full_name} ({notice.employee.employee_code})</strong>
+    {hrmOrganization && ` · ${hrmOrganization}`}.{' '}
     {notice.kind === 'employee_created' ? 'Kiểm tra thông tin và đặt mật khẩu khởi tạo trước khi tạo tài khoản.'
       : 'Nhân viên đã nghỉ việc. Kiểm tra tài khoản đang mở trước khi tắt trạng thái hoạt động.'}
   </p>;
