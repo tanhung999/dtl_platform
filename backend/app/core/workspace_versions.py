@@ -8,7 +8,8 @@ def read_scopes(path):
         '/api/tasks/collection': ('tasks',), '/api/tasks/calendar/page': ('tasks',),
         '/api/calendar/events/collection': ('calendar',), '/api/calendar/days': ('calendar', 'tasks'),
         '/api/notes/collection/page': ('notes',),
-        '/api/bookmarks': ('bookmarks',), '/api/notifications/summary': ('notifications',),
+        '/api/bookmarks': ('bookmarks',),
+        '/api/notifications': ('notifications',), '/api/notifications/summary': ('notifications',),
         '/api/access/me': ('calendar-sharing',), '/api/calendar-sharing/received': ('calendar-sharing',),
     }
     if path.startswith('/api/calendar-sharing/view/'): return ('shared-calendar', 'calendar-sharing')

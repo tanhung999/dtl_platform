@@ -1,8 +1,16 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),Module=require('node:module'),ts=require('typescript');
 function load(file){const filename=path.resolve(__dirname,'../../src/services',file),m=new Module(filename,module);m.require=Module.createRequire(filename);m._compile(ts.transpileModule(fs.readFileSync(filename,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,filename);return m.exports;}
-const {RealtimeBootstrap}=load('realtimeBootstrap.ts');
+const {RealtimeBootstrap,readScopes}=load('realtimeBootstrap.ts');
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
+test('notification inbox reads reconcile with the notification stream version',async()=>{
+ const inbox='/api/notifications?filter=all&limit=25';
+ assert.deepEqual(readScopes(inbox),['notifications']);
+ const changes=[],boot=new RealtimeBootstrap(topics=>changes.push(topics),0);boot.setSession('admin');
+ await boot.wait();boot.observeRead(inbox,{notifications:1});
+ boot.receive({kind:'ready',versions:{notifications:2}});await flush();
+ assert.deepEqual(changes,[['notifications']]);boot.dispose();
+});
 test('A: fallback snapshot N then commit N+1 before ready reloads only changed scope',async()=>{
  const changes=[],boot=new RealtimeBootstrap(topics=>changes.push(topics),0);boot.setSession('a');
  await boot.wait();boot.observeRead('tasks',{tasks:4});boot.observeRead('notes',{notes:7});

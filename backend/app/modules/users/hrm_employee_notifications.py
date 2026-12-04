@@ -2,11 +2,12 @@
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 
 from app.db.applications import ApplicationPolicyOwnership, ApplicationProvisioningPolicy
 from app.db.models import User
 from app.db.notifications import HrmEmployeeEvent, Notification
+from app.db.organization import Department, Position
 from app.modules.applications.policy_linking import remote
 from app.modules.notifications.hrm_employee_events import EmployeeEventKind, HRM_EMPLOYEE_RESOURCE
 
@@ -15,6 +16,9 @@ class EmployeeSummary(BaseModel):
     full_name: str
     employee_code: str
     email: str = ''
+    phone: str | None = None
+    department_name: str | None = None
+    position_name: str | None = None
 
 
 class LinkedAccount(BaseModel):
@@ -28,6 +32,34 @@ class EmployeeEventReview(BaseModel):
     kind: EmployeeEventKind
     employee: EmployeeSummary
     account: LinkedAccount | None = None
+
+
+async def employee_organization_fields(db, employee: EmployeeSummary):
+    department_name = (employee.department_name or '').strip()
+    position_name = (employee.position_name or '').strip()
+    if not department_name or len(department_name) > 100:
+        return {}
+
+    query = (
+        select(Department.name, Position.id, Position.name)
+        .outerjoin(Position, and_(
+            Position.department_id == Department.id,
+            Position.name == position_name,
+            Position.is_active.is_(True),
+            func.length(Position.name) <= 100,
+        ))
+        .where(Department.name == department_name, Department.is_active.is_(True))
+        .limit(2)
+    )
+    matches = (await db.execute(query)).all()
+    if not matches:
+        return {}
+
+    department, position_id, job_title = matches[0]
+    fields = {'department': department}
+    if len(matches) == 1 and position_id:
+        fields.update(position_id=position_id, job_title=job_title)
+    return fields
 
 
 async def review_notification(db, actor_id, notification_id, *, kind=None, lock=False):

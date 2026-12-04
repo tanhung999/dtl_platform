@@ -26,8 +26,10 @@ export type ManagedUserCreate = Omit<ManagedUser, 'id' | 'identity_subject' | 'i
 export type ManagedUserUpdate = Pick<ManagedUser, 'email' | 'full_name' | 'department' | 'job_title' | 'employee_code' | 'phone' | 'office_location' | 'is_active' | 'position_id' | 'work_location_id'>;
 
 interface NotificationEmployee { full_name: string; employee_code: string }
+type HrmCreateFields = Pick<ManagedUserCreate, 'username' | 'full_name' | 'email' | 'employee_code'> &
+  Partial<Pick<ManagedUserCreate, 'phone' | 'department' | 'position_id' | 'job_title'>>;
 export type HrmEmployeeNotification =
-  | { kind: 'employee_created'; employee: NotificationEmployee; fields: Pick<ManagedUserCreate, 'username' | 'full_name' | 'email' | 'employee_code'> }
+  | { kind: 'employee_created'; employee: NotificationEmployee & { department_name?: string | null; position_name?: string | null }; fields: HrmCreateFields }
   | { kind: 'employee_terminated'; employee: NotificationEmployee; account: ManagedUser };
 
 const json = (method: string, body: unknown) => ({ method, body: JSON.stringify(body) });
