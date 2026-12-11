@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { ArrowLeft, Construction, LoaderCircle, RefreshCw, ShieldX } from 'lucide-react';
 import { ThemeToggle } from '../../components/ThemeToggle';
 import { ApiError, getSessionKey } from '../../services/api';
-import brandLogo from '../../assets/logo-source.png';
+import brandLogo from '../../assets/logo.webp';
 import { appsApi } from './api';
 
 const pendingLaunches = new Map<string, Promise<{ launch_url: string }>>();
@@ -31,7 +31,7 @@ function StatusLayout({ tone, icon, title, description, children }: {
   return <main className={`application-status-screen is-${tone}`}>
     <div className="application-status-theme"><ThemeToggle showLabel /></div>
     <section className="application-status-card" aria-live="polite">
-      <img src={brandLogo} alt="Đông Tây One" className="application-status-logo" width={92} height={92} />
+      <img src={brandLogo} alt="Đông Tây One" className="application-status-logo" width={84} height={84} decoding="async" fetchPriority="high" />
       <div className="application-status-icon" aria-hidden="true">{icon}</div>
       <h1>{title}</h1>
       <p>{description}</p>

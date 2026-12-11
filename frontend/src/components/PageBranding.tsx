@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import companyIcon from '../assets/logo-source.png';
+const companyIcon = '/favicon.png';
 import { featureIcons, type FeatureIconName } from '../assets/featureIcons';
 import { workspaceRoutes, type RoutedPage } from '../features/dashboard/navigation';
 

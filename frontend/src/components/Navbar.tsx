@@ -2,7 +2,7 @@ import { NotificationBell } from '../features/notifications/NotificationBell';
 import { Link, useLocation } from 'react-router-dom';
 import { workspaceRoutes } from '../features/dashboard/navigation';
 import { Home, ShieldCheck, LogOut } from 'lucide-react';
-import brandLogo from '../assets/logo-source.png';
+import brandLogo from '../assets/logo.webp';
 import { User } from '../types';
 import { NavbarClock } from './NavbarClock';
 import { ThemeToggle } from './ThemeToggle';
@@ -22,7 +22,7 @@ export function Navbar({ canManage, adminNavPending, user, onOpenProfile, onLogo
   return <header className="platform-navbar">
     <div className="nav-start">
       <Link to={workspaceRoutes.dashboard.path} className="nav-brand" aria-label="Đông Tây One" title="Đông Tây One - Về trang chủ">
-        <span className="nav-brand-mark"><img src={brandLogo} alt="Đông Tây One" className="nav-brand-logo" /></span>
+        <span className="nav-brand-mark"><img src={brandLogo} alt="Đông Tây One" className="nav-brand-logo" width={44} height={44} decoding="async" fetchPriority="high" /></span>
         <div className="nav-brand-text"><strong className="nav-brand-name">ĐÔNG TÂY ONE</strong><span>Everything In One Place</span></div>
       </Link>
       <nav className="nav-primary" aria-label="Điều hướng chính">

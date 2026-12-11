@@ -21,7 +21,7 @@ const base = process.env.PLATFORM_BASE_URL || 'http://127.0.0.1:5173';
       await target.waitForFunction(({ title, icon }) => {
         const link = document.querySelector('link[rel="icon"]');
         return document.title === title && link?.dataset.brand === icon &&
-          (icon === 'dt1' ? link.href.includes('/logo-source') : link.href.startsWith('data:image/png;base64,'));
+          (icon === 'dt1' ? link.href.includes('/favicon.png') : link.href.startsWith('data:image/png;base64,'));
       }, { title, icon });
       const url = await target.locator('link[rel="icon"]').getAttribute('href');
       if (icons.has(icon)) assert.equal(url, icons.get(icon)); else icons.set(icon, url);

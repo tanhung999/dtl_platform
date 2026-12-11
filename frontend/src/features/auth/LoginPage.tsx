@@ -4,7 +4,7 @@ import { User as UserIcon, Eye, EyeOff, ArrowRight, ShieldCheck } from 'lucide-r
 
 import { AuthSession } from '../../types';
 import { ThemeToggle } from '../../components/ThemeToggle';
-import brandLogo from '../../assets/logo-source.png';
+import brandLogo from '../../assets/logo.webp';
 import { APP_VERSION } from '../../config';
 
 interface LoginPageProps {
@@ -55,7 +55,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
       </div>
       <div className="login-card">
         <div className="login-brand-header">
-          <img src={brandLogo} alt="Đông Tây One" className="login-brand-logo" width={96} height={96} />
+          <img src={brandLogo} alt="Đông Tây One" className="login-brand-logo" width={96} height={96} decoding="async" fetchPriority="high" />
           <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--text-main)', marginTop: '0.5rem' }}>
             Đông Tây One
           </h2>
